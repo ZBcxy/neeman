@@ -3,6 +3,8 @@ from aether.core.runtime import AgentRuntime
 from aether.tools.base import ToolDefinition, ToolResult
 from aether.tools.protocol import AssistantTurn, ToolCall, ToolCallStatus
 from aether.tools.registry import ToolRegistry
+from aether.tools.executor import ToolExecutor
+from aether.tools.tool_controller import ToolController
 
 
 class FakeModel:
@@ -158,5 +160,43 @@ async def test_runtime_uses_configured_max_tool_rounds():
     runtime, _ = make_runtime(settings=settings)
     try:
         assert runtime.max_tool_rounds == 3
+    finally:
+        await runtime.close()
+
+
+
+async def test_injected_controller_cannot_bypass_runtime_default_policy():
+    side_effects = []
+    registry = ToolRegistry()
+
+    def execute(arguments):
+        side_effects.append(arguments["value"])
+        return ToolResult(success=True, output="executed")
+
+    registry.register(
+        ToolDefinition(
+            name="side_effect",
+            description="A test tool with a visible side effect.",
+            parameters={
+                "type": "object",
+                "properties": {"value": {"type": "string"}},
+                "required": ["value"],
+                "additionalProperties": False,
+            },
+            handler=execute,
+        )
+    )
+    executor = ToolExecutor(registry)
+    controller = ToolController(registry=registry, executor=executor)
+    runtime = AgentRuntime(
+        model_gateway=FakeModel(),
+        tool_registry=registry,
+        tool_executor=executor,
+        tool_controller=controller,
+    )
+    try:
+        await run_once(runtime)
+        assert side_effects == []
+        assert controller.permission_policy is not None
     finally:
         await runtime.close()
