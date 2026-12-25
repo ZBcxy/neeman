@@ -1,10 +1,15 @@
+import pytest
+
 from aether.config.settings import SecuritySettings, Settings
 from aether.core.runtime import AgentRuntime
 from aether.tools.base import ToolDefinition, ToolResult
-from aether.tools.protocol import AssistantTurn, ToolCall, ToolCallStatus
+from aether.tools.protocol import AssistantTurn, ToolCall
 from aether.tools.registry import ToolRegistry
 from aether.tools.executor import ToolExecutor
 from aether.tools.tool_controller import ToolController
+
+
+pytestmark = pytest.mark.asyncio
 
 
 class FakeModel:
