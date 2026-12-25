@@ -99,6 +99,11 @@ class AgentRuntime:
             name: ToolPermission.REQUIRE_APPROVAL
             for name in approval_required_tools
         })
+        if tool_controller is not None:
+            configured_permissions.update({
+                name: ToolPermission.REQUIRE_APPROVAL
+                for name in tool_controller.get_approval_required_tools()
+            })
 
         effective_policy = permission_policy or ToolPermissionPolicy(
             default_permission=ToolPermission(
@@ -107,12 +112,19 @@ class AgentRuntime:
             tool_permissions=configured_permissions,
         )
 
-        if tool_controller is not None and permission_policy is not None:
-            raise ValueError(
-                "Pass permission_policy through ToolController or let "
-                "AgentRuntime construct the controller; do not provide "
-                "both tool_controller and permission_policy."
-            )
+        if tool_controller is not None:
+            if (
+                permission_policy is not None
+                and tool_controller.permission_policy is not None
+            ):
+                raise ValueError(
+                    "ToolController already has a permission policy; "
+                    "do not also pass permission_policy."
+                )
+            if tool_controller.permission_policy is None:
+                # An injected controller must not silently bypass the
+                # runtime's configured default security policy.
+                tool_controller.permission_policy = effective_policy
 
         self.tool_controller = (
             tool_controller
