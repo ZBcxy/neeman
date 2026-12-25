@@ -1,0 +1,220 @@
+
+import inspect
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from aether.security import (
+    ToolPermissionPolicy,
+)
+from aether.tools.executor import ToolExecutor
+from aether.tools.protocol import (
+    AssistantTurn,
+    ToolCall,
+    ToolCallResult,
+    ToolCallStatus,
+)
+from aether.tools.registry import ToolRegistry
+
+
+ApprovalHandler = Callable[
+    [ToolCall],
+    bool | Awaitable[bool],
+]
+
+
+class ToolController:
+    """协调模型工具调用、权限策略、用户审批和工具执行。"""
+
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        executor: ToolExecutor,
+        approval_required_tools: set[str] | None = None,
+        approval_handler: ApprovalHandler | None = None,
+        permission_policy: ToolPermissionPolicy | None = None,
+    ):
+        if not isinstance(registry, ToolRegistry):
+            raise TypeError("registry must be a ToolRegistry.")
+
+        if not isinstance(executor, ToolExecutor):
+            raise TypeError("executor must be a ToolExecutor.")
+
+        if executor.registry is not registry:
+            raise ValueError(
+                "ToolExecutor must use the same ToolRegistry."
+            )
+
+        if approval_required_tools is None:
+            approval_required_tools = set()
+
+        if not isinstance(approval_required_tools, set):
+            raise TypeError(
+                "approval_required_tools must be a set."
+            )
+
+        if any(
+            not isinstance(name, str) or not name.strip()
+            for name in approval_required_tools
+        ):
+            raise ValueError(
+                "Approval-required tool names must be non-empty strings."
+            )
+
+        if (
+            approval_handler is not None
+            and not callable(approval_handler)
+        ):
+            raise TypeError("approval_handler must be callable.")
+
+        if (
+            permission_policy is not None
+            and not isinstance(
+                permission_policy,
+                ToolPermissionPolicy,
+            )
+        ):
+            raise TypeError(
+                "permission_policy must be a ToolPermissionPolicy."
+            )
+
+        self.registry = registry
+        self.executor = executor
+
+        self.approval_required_tools = set(
+            approval_required_tools
+        )
+
+        self.approval_handler = approval_handler
+        self.permission_policy = permission_policy
+
+    async def handle_turn(
+        self,
+        turn: AssistantTurn,
+        timeout: float | None = None,
+    ) -> list[ToolCallResult]:
+        """处理模型一轮响应中的所有工具调用。"""
+
+        if not isinstance(turn, AssistantTurn):
+            raise TypeError("turn must be an AssistantTurn.")
+
+        results = []
+
+        for call in turn.tool_calls:
+            result = await self.handle_call(
+                call,
+                timeout=timeout,
+            )
+            results.append(result)
+
+        return results
+
+    async def handle_call(
+        self,
+        call: ToolCall,
+        timeout: float | None = None,
+    ) -> ToolCallResult:
+        """处理单次工具调用。"""
+
+        if not isinstance(call, ToolCall):
+            raise TypeError("call must be a ToolCall.")
+
+        tool = self.registry.get(call.name)
+
+        if tool is None:
+            return ToolCallResult(
+                call_id=call.call_id,
+                name=call.name,
+                status=ToolCallStatus.FAILED,
+                error=f"Tool not found: {call.name}",
+            )
+
+        # 第一层：统一权限策略检查。
+        if self.permission_policy is not None:
+            decision = self.permission_policy.check(call.name)
+
+            if not decision.allowed:
+                return ToolCallResult(
+                    call_id=call.call_id,
+                    name=call.name,
+                    status=ToolCallStatus.REJECTED,
+                    error=decision.reason,
+                )
+
+            requires_approval = decision.requires_approval
+
+        else:
+            # 兼容旧版本的审批配置。
+            requires_approval = (
+                call.name in self.approval_required_tools
+            )
+
+        # 第二层：用户审批。
+        if requires_approval:
+            approved = await self._request_approval(call)
+
+            if not approved:
+                return ToolCallResult(
+                    call_id=call.call_id,
+                    name=call.name,
+                    status=ToolCallStatus.REJECTED,
+                    error="Tool execution was not approved.",
+                )
+
+        # 第三层：交给 Executor 执行。
+        execution_result = await self.executor.execute(
+            name=call.name,
+            arguments=call.arguments,
+            timeout=timeout,
+        )
+
+        if execution_result.success:
+            return ToolCallResult(
+                call_id=call.call_id,
+                name=call.name,
+                status=ToolCallStatus.SUCCEEDED,
+                output=execution_result.output,
+            )
+
+        error = (
+            execution_result.error
+            or "Tool execution failed."
+        )
+
+        status = (
+            ToolCallStatus.TIMED_OUT
+            if error.startswith("Tool execution timed out:")
+            else ToolCallStatus.FAILED
+        )
+
+        return ToolCallResult(
+            call_id=call.call_id,
+            name=call.name,
+            status=status,
+            error=error,
+        )
+
+    async def _request_approval(
+        self,
+        call: ToolCall,
+    ) -> bool:
+        """请求用户审批。没有审批处理器时默认拒绝。"""
+
+        if self.approval_handler is None:
+            return False
+
+        decision = self.approval_handler(call)
+
+        if inspect.isawaitable(decision):
+            decision = await decision
+
+        if not isinstance(decision, bool):
+            raise TypeError(
+                "Approval handler must return a boolean."
+            )
+
+        return decision
+
+    def get_approval_required_tools(self) -> set[str]:
+        """返回旧版显式配置的审批工具名称。"""
+
+        return set(self.approval_required_tools)

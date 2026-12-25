@@ -1,0 +1,301 @@
+
+import asyncio
+import inspect
+import math
+import time
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from uuid import uuid4
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+from aether.tools.audit import AuditRecord, AuditStorage
+from aether.tools.base import ToolResult
+from aether.tools.registry import ToolRegistry
+
+
+@dataclass
+class ExecutionRecord:
+    """单次工具执行的审计记录。"""
+
+    execution_id: str
+    tool_name: str
+    started_at: datetime
+    finished_at: datetime
+    duration_seconds: float
+    status: str
+    error: str | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "execution_id": self.execution_id,
+            "tool_name": self.tool_name,
+            "started_at": self.started_at.isoformat(),
+            "finished_at": self.finished_at.isoformat(),
+            "duration_seconds": self.duration_seconds,
+            "status": self.status,
+            "error": self.error,
+        }
+
+
+class ToolExecutor:
+    """Aether 统一工具执行引擎。"""
+
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        default_timeout: float = 30.0,
+        audit_storage: AuditStorage | None = None,
+    ):
+        if (
+            isinstance(default_timeout, bool)
+            or not isinstance(default_timeout, (int, float))
+            or not math.isfinite(default_timeout)
+            or default_timeout <= 0
+        ):
+            raise ValueError(
+                "default_timeout must be a positive finite number."
+            )
+
+        self.registry = registry
+        self.default_timeout = float(default_timeout)
+
+        # 内存审计记录。
+        self.audit_log: list[ExecutionRecord] = []
+
+        # SQLite 审计存储。
+        self.audit_storage = audit_storage
+
+        # 最近一次 SQLite 写入错误。
+        self.last_audit_storage_error: str | None = None
+
+    async def execute(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> ToolResult:
+        """执行工具，并自动生成审计记录。"""
+
+        started_at = datetime.now(timezone.utc)
+        monotonic_start = time.perf_counter()
+
+        execution_id = str(uuid4())
+        status = "failed"
+        error_message = None
+
+        try:
+            tool = self.registry.require(name)
+
+            if arguments is None:
+                arguments = {}
+
+            if not isinstance(arguments, dict):
+                raise ValueError(
+                    "Tool arguments must be a dictionary."
+                )
+
+            self._validate_arguments(
+                tool.parameters,
+                arguments,
+            )
+
+            effective_timeout = (
+                self.default_timeout if timeout is None else timeout
+            )
+
+            if (
+                isinstance(effective_timeout, bool)
+                or not isinstance(effective_timeout, (int, float))
+                or not math.isfinite(effective_timeout)
+                or effective_timeout <= 0
+            ):
+                raise ValueError(
+                    "timeout must be a positive finite number."
+                )
+
+            if inspect.iscoroutinefunction(tool.handler):
+                execution = tool.handler(arguments)
+            else:
+                execution = asyncio.to_thread(
+                    tool.handler,
+                    arguments,
+                )
+
+            result = await asyncio.wait_for(
+                execution,
+                timeout=float(effective_timeout),
+            )
+
+            if not isinstance(result, ToolResult):
+                raise TypeError(
+                    "Tool handler must return ToolResult."
+                )
+
+            if result.success:
+                status = "succeeded"
+            else:
+                status = "failed"
+                error_message = result.error
+
+            return result
+
+        except asyncio.TimeoutError:
+            status = "timed_out"
+            error_message = f"Tool execution timed out: {name}"
+
+            return ToolResult(
+                success=False,
+                error=error_message,
+            )
+
+        except asyncio.CancelledError:
+            status = "cancelled"
+            error_message = "Tool execution was cancelled."
+            raise
+
+        except Exception as exc:
+            status = "failed"
+            error_message = f"{type(exc).__name__}: {exc}"
+
+            return ToolResult(
+                success=False,
+                error=error_message,
+            )
+
+        finally:
+            finished_at = datetime.now(timezone.utc)
+            duration = time.perf_counter() - monotonic_start
+
+            record = ExecutionRecord(
+                execution_id=execution_id,
+                tool_name=name,
+                started_at=started_at,
+                finished_at=finished_at,
+                duration_seconds=duration,
+                status=status,
+                error=error_message,
+            )
+
+            # 第一层：写入内存审计日志。
+            self.audit_log.append(record)
+
+            # 第二层：写入 SQLite。
+            self.last_audit_storage_error = None
+
+            if self.audit_storage is not None:
+                try:
+                    self.audit_storage.save(
+                        AuditRecord(
+                            execution_id=record.execution_id,
+                            tool_name=record.tool_name,
+                            started_at=record.started_at,
+                            finished_at=record.finished_at,
+                            duration_seconds=record.duration_seconds,
+                            status=record.status,
+                            error=record.error,
+                        )
+                    )
+
+                except Exception as exc:
+                    self.last_audit_storage_error = (
+                        f"{type(exc).__name__}: {exc}"
+                    )
+
+    def list_audit_records(self) -> list[ExecutionRecord]:
+        """返回所有内存审计记录。"""
+
+        return list(self.audit_log)
+
+    def clear_audit_records(self) -> None:
+        """清空内存中的审计记录。"""
+
+        self.audit_log.clear()
+
+    @staticmethod
+    def _validate_arguments(
+        schema: dict[str, Any],
+        arguments: dict[str, Any],
+    ) -> None:
+        """使用 JSON Schema Draft 2020-12 验证工具参数。"""
+
+        if not isinstance(schema, dict):
+            raise ValueError(
+                "Invalid tool schema: schema must be an object."
+            )
+
+        if schema.get("type") == "object":
+            properties = schema.get("properties", {})
+            required = schema.get("required", [])
+
+            if not isinstance(properties, dict):
+                raise ValueError(
+                    "Invalid tool schema: properties must be an object."
+                )
+
+            if not isinstance(required, list):
+                raise ValueError(
+                    "Invalid tool schema: required must be a list."
+                )
+
+        try:
+            Draft202012Validator.check_schema(schema)
+
+        except SchemaError as exc:
+            raise ValueError(
+                f"Invalid JSON Schema: {exc.message}"
+            ) from exc
+
+        validator = Draft202012Validator(schema)
+
+        errors = sorted(
+            validator.iter_errors(arguments),
+            key=lambda error: (
+                list(map(str, error.absolute_path)),
+                error.validator or "",
+            ),
+        )
+
+        if not errors:
+            return
+
+        error = errors[0]
+
+        if error.validator == "required":
+            missing = error.message.split("'")[1]
+
+            raise ValueError(
+                f"Missing required argument: {missing}"
+            )
+
+        if error.validator == "additionalProperties":
+            unknown = error.message.split("'")[1]
+
+            raise ValueError(
+                f"Unknown argument: {unknown}"
+            )
+
+        path = ".".join(
+            str(part) for part in error.absolute_path
+        )
+
+        location = path if path else "arguments"
+
+        raise ValueError(
+            f"Invalid argument at '{location}': {error.message}"
+        )
+
+    @staticmethod
+    def get_execution_time(
+        started_at: datetime,
+    ) -> float:
+        """计算执行耗时，单位为秒。"""
+
+        finished_at = datetime.now(timezone.utc)
+
+        return (
+            finished_at - started_at
+        ).total_seconds()

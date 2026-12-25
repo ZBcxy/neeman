@@ -1,0 +1,47 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Test cache
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local logs and runtime data
+logs/
+*.log
+*.log.*
+
+# Backup and temporary files
+*.bak
+*.bak[0-9]
+*.backup
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python test and tooling caches
+.mypy_cache/
+.ruff_cache/
+
+tests/
+debug_acl_restore.py
+pytest.ini
