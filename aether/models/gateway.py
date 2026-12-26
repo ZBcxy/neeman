@@ -138,7 +138,7 @@ class ModelGateway:
         self,
         messages: list[dict],
         tools: list[dict[str, Any]] | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> AssistantTurn:
         """请求模型并返回统一的 AssistantTurn。
 
