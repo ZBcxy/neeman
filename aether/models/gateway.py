@@ -4,13 +4,12 @@ import os
 from collections.abc import AsyncIterator
 from typing import Any
 
-from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from anthropic import AsyncAnthropic
 
+from aether.config.settings import ModelSettings
+from aether.config.secrets import SecretManager
 from aether.tools.protocol import AssistantTurn, ToolCall
-
-load_dotenv()
 
 
 class ModelGateway:
@@ -20,69 +19,67 @@ class ModelGateway:
     将不同提供商的工具调用响应转换为 AssistantTurn。
     """
 
-    def __init__(self):
+    def __init__(
+        self,
+        settings: ModelSettings | None = None,
+        secret_manager: SecretManager | None = None,
+    ):
+        if settings is None:
+            settings = ModelSettings()
+        if not isinstance(settings, ModelSettings):
+            raise TypeError("settings must be a ModelSettings instance.")
+
+        self.settings = settings
+        self.secret_manager = secret_manager or SecretManager()
+
+        # Explicit environment overrides take precedence over typed settings.
         self.provider = os.getenv(
-            "AETHER_PROVIDER", "openai"
+            "AETHER_PROVIDER", settings.provider
         ).strip().lower()
+        self.temperature = settings.temperature
+        self.max_tokens = settings.max_tokens
+        self.timeout = float(settings.timeout)
+
+        provider_env = {
+            "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"),
+            "anthropic": (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_MODEL",
+                "ANTHROPIC_BASE_URL",
+            ),
+            "deepseek": (
+                "DEEPSEEK_API_KEY",
+                "DEEPSEEK_MODEL",
+                "DEEPSEEK_BASE_URL",
+            ),
+        }
+        if self.provider not in provider_env:
+            raise ValueError(
+                f"Unsupported model provider: {self.provider}"
+            )
+
+        key_name, model_name, base_url_name = provider_env[self.provider]
+        api_key = self.secret_manager.get_secret(key_name, required=True)
+        self.model = os.getenv(model_name) or settings.model
+        base_url = os.getenv(base_url_name) or settings.base_url
+
+        if self.provider == "deepseek" and not base_url:
+            base_url = "https://api.deepseek.com"
 
         self.client = None
-        self.model = None
-
-        if self.provider == "openai":
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                raise RuntimeError("OPENAI_API_KEY is missing.")
-
-            self.model = os.getenv("OPENAI_MODEL", "gpt-4.1")
-            base_url = os.getenv("OPENAI_BASE_URL") or None
-
-            self.client = AsyncOpenAI(
-                api_key=api_key,
-                base_url=base_url,
-                timeout=60.0,
-                max_retries=2,
-            )
-
-        elif self.provider == "anthropic":
-            api_key = os.getenv("ANTHROPIC_API_KEY")
-            if not api_key:
-                raise RuntimeError("ANTHROPIC_API_KEY is missing.")
-
-            self.model = os.getenv(
-                "ANTHROPIC_MODEL", "claude-sonnet-4-5"
-            )
-            base_url = os.getenv("ANTHROPIC_BASE_URL") or None
-
+        if self.provider == "anthropic":
             self.client = AsyncAnthropic(
                 api_key=api_key,
                 base_url=base_url,
-                timeout=60.0,
+                timeout=self.timeout,
                 max_retries=2,
             )
-
-        elif self.provider == "deepseek":
-            api_key = os.getenv("DEEPSEEK_API_KEY")
-            if not api_key:
-                raise RuntimeError("DEEPSEEK_API_KEY is missing.")
-
-            self.model = os.getenv(
-                "DEEPSEEK_MODEL", "deepseek-chat"
-            )
-            base_url = os.getenv(
-                "DEEPSEEK_BASE_URL",
-                "https://api.deepseek.com",
-            )
-
+        else:
             self.client = AsyncOpenAI(
                 api_key=api_key,
                 base_url=base_url,
-                timeout=60.0,
+                timeout=self.timeout,
                 max_retries=2,
-            )
-
-        else:
-            raise ValueError(
-                f"Unsupported model provider: {self.provider}"
             )
 
     def get_model_info(self) -> dict:
@@ -173,7 +170,7 @@ class ModelGateway:
             "model": self.model,
             "messages": messages,
             "max_tokens": max_tokens,
-            "temperature": 0.7,
+            "temperature": self.temperature,
         }
 
         if tools:
@@ -381,7 +378,7 @@ class ModelGateway:
             model=self.model,
             messages=messages,
             max_tokens=max_tokens,
-            temperature=0.7,
+            temperature=self.temperature,
             stream=True,
         )
 
