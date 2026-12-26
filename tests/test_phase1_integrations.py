@@ -224,6 +224,40 @@ async def test_runtime_passes_task_and_tool_call_ids_to_audit(tmp_path):
     assert records[0].tool_call_id == "call-1"
 
 
+@pytest.mark.asyncio
+async def test_rejected_tool_call_is_audited_without_handler_side_effect(tmp_path):
+    side_effects = []
+    registry = ToolRegistry()
+    registry.register(
+        ToolDefinition(
+            name="echo",
+            description="Echo a value",
+            parameters=_object_schema(),
+            handler=lambda args: (
+                side_effects.append(args["value"])
+                or ToolResult(success=True, output=args["value"])
+            ),
+        )
+    )
+    storage = AuditStorage(tmp_path / "rejected-audit.db")
+    runtime = AgentRuntime(
+        model_gateway=FakeModel(),
+        tool_registry=registry,
+        approval_handler=lambda _call: False,
+        audit_storage=storage,
+        secret_manager=SecretManager(env_file=None),
+    )
+
+    task = await runtime.create_task("try echo")
+    await runtime.run_task(task.task_id)
+
+    assert side_effects == []
+    records = storage.list_records()
+    assert len(records) == 1
+    assert records[0].status == "rejected"
+    assert records[0].task_id == task.task_id
+    assert records[0].tool_call_id == "call-1"
+
 def test_audit_storage_migrates_legacy_schema(tmp_path):
     database = tmp_path / "legacy.db"
     with sqlite3.connect(database) as connection:
