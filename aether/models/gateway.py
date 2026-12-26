@@ -7,6 +7,7 @@ from typing import Any
 from openai import AsyncOpenAI
 from anthropic import AsyncAnthropic
 
+from aether.config.paths import PathManager
 from aether.config.settings import ModelSettings
 from aether.config.secrets import SecretManager
 from aether.tools.protocol import AssistantTurn, ToolCall
@@ -30,7 +31,9 @@ class ModelGateway:
             raise TypeError("settings must be a ModelSettings instance.")
 
         self.settings = settings
-        self.secret_manager = secret_manager or SecretManager()
+        self.secret_manager = secret_manager or SecretManager(
+            env_file=PathManager().env_file
+        )
 
         # Explicit environment overrides take precedence over typed settings.
         self.provider = os.getenv(
