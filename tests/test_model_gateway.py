@@ -138,8 +138,8 @@ def test_gateway_rejects_duplicate_tool_definitions():
         )
 
 
-def test_gateway_rejects_non_object_tool_arguments():
-    with pytest.raises(ValueError, match="JSON object"):
+def test_gateway_rejects_non_dictionary_parameters():
+    with pytest.raises(TypeError, match="dictionary"):
         ModelGateway._validate_tool_definitions(
             [{
                 "name": "bad",
