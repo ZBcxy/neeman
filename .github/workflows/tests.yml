@@ -37,5 +37,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest pytest-asyncio jsonschema openai anthropic python-dotenv rich
 
+      - name: Compile application and tests
+        run: python -m compileall -q aether main.py tests
+
       - name: Run unit tests
         run: python -m pytest -q
