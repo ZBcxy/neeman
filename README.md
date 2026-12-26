@@ -57,22 +57,71 @@ Aether 的设计建立在以下核心理念之上。
 
 ### 3.1 Model Agnostic
 
-模型无关。
+模型无关、供应商无关、协议驱动。
 
-Aether 不绑定任何单一模型供应商或模型架构。
+Aether 识别 API 协议和接口能力，不识别或绑定模型厂商，也不维护固定的模型型号白名单。
 
-通过统一的 Model Gateway，为不同模型提供一致的调用接口。
+通过 Model Gateway 的协议 Adapter 接入模型服务。只要服务实现受支持的 API 协议，用户提供正确的 Endpoint、认证配置和 Model ID，Aether 就可以尝试连接；新增兼容模型或厂商不需要修改 Runtime 或核心代码。
 
-未来支持：
+当前协议范围：
 
-- OpenAI
-- Anthropic
-- DeepSeek
-- 本地部署模型
-- 兼容 OpenAI API 的模型服务
-- 其他符合统一适配规范的模型
+- **OpenAI-compatible**：云端 API、本地服务和自托管推理端点共用通用适配器。
+- **Anthropic Messages API**：通过原生协议适配器接入。
+- **其他协议**：需要实现独立 Adapter，并保持统一的 Model Gateway 接口。
 
-模型可以替换，智能体的核心运行机制不应该因此重写。
+Model ID 由用户配置或服务端提供，不在 Aether 中维护厂商型号清单。
+
+#### Model Gateway configuration
+
+通过环境变量配置通用端点：
+
+```dotenv
+AETHER_ADAPTER=openai_compatible
+AETHER_API_KEY=your-api-key
+AETHER_MODEL=your-model-id
+AETHER_BASE_URL=https://your-endpoint.example/v1
+```
+
+本地 OpenAI-compatible 服务可以省略 API Key，但必须配置自定义 `AETHER_BASE_URL`。Aether 会向 SDK 提供仅用于满足客户端初始化的本地占位值，不会把它当作真实凭据。
+
+原有配置继续兼容：
+
+- `AETHER_PROVIDER=openai` 映射到 `openai_compatible`。
+- `AETHER_PROVIDER=deepseek` 保留 DeepSeek 历史 endpoint 和环境变量映射。
+- `AETHER_PROVIDER=anthropic` 选择 Anthropic Messages API。
+- `OPENAI_*`、`DEEPSEEK_*`、`ANTHROPIC_*` 凭据、模型和 endpoint 变量继续作为旧配置别名。
+- 通用的 `AETHER_ADAPTER`、`AETHER_API_KEY`、`AETHER_MODEL`、`AETHER_BASE_URL` 优先于旧别名。
+
+#### Capability detection and validation
+
+协议能够表达某项能力，不代表某个具体模型一定实现该能力。Gateway 将协议能力与模型声明分开报告：
+
+- `tool_calling`、`streaming`、`structured_output` 分别报告协议支持情况和模型声明情况。
+- 未配置的模型能力显示为 `unknown`，不会被伪装成已经验证。
+- 可在 `config/settings.json` 的 `model.capabilities` 中显式声明模型能力，例如：
+
+```json
+{
+  "model": {
+    "provider": "openai_compatible",
+    "model": "your-model-id",
+    "capabilities": {
+      "tool_calling": true,
+      "streaming": true,
+      "structured_output": true
+    },
+    "strict_capabilities": false
+  }
+}
+```
+
+- 将 `strict_capabilities` 设为 `true` 时，只有显式声明为 `true` 的能力才允许使用。
+- 对未知能力，非严格模式允许发起请求；如果端点以不支持该功能的 HTTP 400/404/422 响应拒绝请求，Gateway 会转换为明确的 `CapabilityError`。
+- 当前 OpenAI-compatible Adapter 实现 JSON Schema Structured Output；Anthropic Adapter 对该能力明确报告不支持，不做静默降级。
+
+能力报告是协议声明、用户配置和实际请求验证的组合。Aether 不会通过模型名称猜测能力，也不会为了“探测”能力而自动发送额外的计费请求。
+
+模型可以替换，端点可以迁移，智能体的核心运行机制不应该因此重写。
 
 ### 3.2 Tool Agnostic
 
@@ -467,19 +516,22 @@ Phase 1 的模块清单表示基础组件已经存在；完成 Phase 1 还要求
 
 **明确的后续阶段边界：** 当前同步工具的 timeout 只能停止等待，不能终止已运行的线程或撤销其副作用。需要强制终止和副作用隔离的高权限工具必须等待 Phase 2 的进程级执行边界，不得将线程 timeout 当作安全沙箱。
 
-### Phase 2 — Security & Reliability
+### Phase 2 — Model Connectivity & Protocol Gateway
 
-建立安全与可靠性基础。
+建立协议驱动、模型无关的模型接入层。
 
-- [ ] Aether Security Assurance 标准
-- [ ] 全局威胁模型
-- [ ] 模块级安全审计
-- [ ] Secret Lifecycle 加固
-- [ ] Runtime 安全加固
-- [ ] Executor 安全边界
-- [ ] Workspace 安全
-- [ ] 安全回归测试
-- [ ] 安全发布门禁
+- [x] OpenAI-compatible 协议适配（云端、本地和自托管端点）
+- [x] Anthropic Messages API 原生适配
+- [x] 任意配置 Model ID，不维护厂商型号白名单
+- [x] 通用 Endpoint、API Key、Model ID 配置
+- [x] 旧 Provider 环境变量向后兼容
+- [x] Tool Calling、Streaming、Structured Output 能力报告与请求前验证
+- [x] 对端点明确拒绝的能力返回标准 CapabilityError
+- [x] Structured Output JSON Schema 响应验证
+- [x] Mock 与本地 OpenAI-compatible HTTP 服务集成测试
+- [x] 协议扩展、配置优先级和能力边界文档
+
+Phase 2 不声称所有模型都支持相同能力。具体模型的能力在未声明或未验证前保持 unknown；新的 API 协议通过新增 Adapter 扩展，不修改 Runtime。
 
 ### Phase 3 — Agent Intelligence
 
