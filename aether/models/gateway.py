@@ -460,9 +460,18 @@ class ModelGateway:
                 for tool in tools
             ]
 
-        response = await self.client.messages.create(
-            **request
-        )
+        try:
+            response = await self.client.messages.create(**request)
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if tools and status in {400, 404, 422}:
+                raise CapabilityError(
+                    "tool_calling",
+                    self.adapter,
+                    self.model,
+                    f"the endpoint rejected a tool-use request (HTTP {status})",
+                ) from exc
+            raise
 
         text_parts = []
         tool_calls = []
