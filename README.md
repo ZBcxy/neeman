@@ -455,6 +455,7 @@ Aether 将分阶段建设。
 Phase 1 的模块清单表示基础组件已经存在；完成 Phase 1 还要求它们在应用启动、模型调用、工具执行、审计和日志链路中正确集成，并由仓库内可复现的测试覆盖。
 
 **Phase 1 集成验收边界：**
+- 配置优先级：`config/settings.json` 提供 typed defaults；`.env` / 进程环境中的 `AETHER_PROVIDER` 覆盖供应商，匹配供应商的 `*_MODEL` 与 `*_BASE_URL` 覆盖模型名和地址；API Key 只从环境变量或 `.env` 读取，不进入 JSON。
 - Runtime 使用已加载的 typed settings；模型凭据只通过 SecretManager 提供。
 - Model Gateway 不在 import 时修改进程环境，并遵循配置与环境变量覆盖规则。
 - 空 Tool Registry 可以被显式保留，不会意外注入内置工具。
