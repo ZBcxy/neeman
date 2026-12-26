@@ -102,10 +102,7 @@ class ModelGateway:
         base_url = os.getenv("AETHER_BASE_URL")
         if not base_url and legacy_base_url_name:
             base_url = os.getenv(legacy_base_url_name)
-        if not base_url and (
-            settings.provider == configured_adapter
-            or settings.provider == self.adapter
-        ):
+        if not base_url and settings.provider == configured_adapter:
             base_url = settings.base_url
 
         # Keep the historical DeepSeek endpoint default for old configs.
