@@ -138,7 +138,8 @@ async def test_structured_output_rejects_invalid_model_json(monkeypatch):
 
 
 
-def test_declared_unsupported_capability_is_rejected_before_provider_request(monkeypatch):
+@pytest.mark.asyncio
+async def test_declared_unsupported_capability_is_rejected_before_provider_request(monkeypatch):
     captured = {"calls": 0}
 
     async def create(**_kwargs):
