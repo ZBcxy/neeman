@@ -64,15 +64,29 @@ class ModelGateway:
         key_name, model_name, base_url_name = provider_env[self.provider]
         api_key = self.secret_manager.get_secret(key_name, required=True)
         provider_default_models = {
-            "openai": settings.model,
-            "anthropic": "claude-sonnet-4-5",
-            "deepseek": "deepseek-chat",
+            "openai": (
+                settings.model
+                if self.provider == settings.provider
+                else "gpt-4o"
+            ),
+            "anthropic": (
+                settings.model
+                if self.provider == settings.provider
+                else "claude-sonnet-4-5"
+            ),
+            "deepseek": (
+                settings.model
+                if self.provider == settings.provider
+                else "deepseek-chat"
+            ),
         }
         self.model = (
             os.getenv(model_name)
             or provider_default_models[self.provider]
         )
-        base_url = os.getenv(base_url_name) or settings.base_url
+        base_url = os.getenv(base_url_name)
+        if not base_url and self.provider == settings.provider:
+            base_url = settings.base_url
 
         if self.provider == "deepseek" and not base_url:
             base_url = "https://api.deepseek.com"
