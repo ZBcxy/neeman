@@ -155,7 +155,7 @@ class ModelGateway:
         max_tokens = self.max_tokens if max_tokens is None else max_tokens
 
         normalized_tools = self._validate_tool_definitions(
-            tools or []
+            [] if tools is None else tools
         )
 
         if self.provider in ("openai", "deepseek"):
