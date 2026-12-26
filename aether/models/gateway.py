@@ -6,6 +6,8 @@ from typing import Any
 
 from openai import AsyncOpenAI
 from anthropic import AsyncAnthropic
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 
 from aether.config.paths import PathManager
 from aether.config.settings import ModelSettings
@@ -397,6 +399,13 @@ class ModelGateway:
                 raise TypeError(
                     f"Tool parameters must be a dictionary: {name}"
                 )
+
+            try:
+                Draft202012Validator.check_schema(parameters)
+            except SchemaError as exc:
+                raise ValueError(
+                    f"Invalid JSON Schema for tool '{name}': {exc.message}"
+                ) from exc
 
             names.add(name)
 
