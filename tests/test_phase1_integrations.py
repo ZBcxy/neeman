@@ -308,3 +308,24 @@ def test_audit_storage_migrates_legacy_schema(tmp_path):
 def test_model_settings_reject_non_finite_timeout():
     with pytest.raises(ValueError):
         ModelSettings(timeout=float("inf"))
+
+
+def test_in_memory_audit_storage_survives_connection_boundaries():
+    storage = AuditStorage(":memory:")
+    record = AuditRecord(
+        execution_id="memory-execution",
+        tool_name="echo",
+        started_at=__import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ),
+        finished_at=__import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ),
+        duration_seconds=0.0,
+        status="succeeded",
+    )
+
+    storage.save(record)
+    assert storage.get("memory-execution") is not None
+    assert storage.count() == 1
+    storage.close()
