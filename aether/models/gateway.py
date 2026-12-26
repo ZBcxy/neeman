@@ -38,8 +38,8 @@ class ModelGateway:
         )
 
         # Explicit environment overrides take precedence over typed settings.
-        self.provider = os.getenv(
-            "AETHER_PROVIDER", settings.provider
+        self.provider = (
+            os.getenv("AETHER_PROVIDER") or settings.provider
         ).strip().lower()
         self.temperature = settings.temperature
         self.max_tokens = settings.max_tokens
