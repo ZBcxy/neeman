@@ -105,7 +105,7 @@ class ModelGateway:
         max_tokens: int | None = None,
     ) -> AsyncIterator[str]:
 
-        max_tokens = self.max_tokens if max_tokens is None else max_tokens
+        max_tokens = self._resolve_max_tokens(max_tokens)
 
         if self.provider in ("openai", "deepseek"):
             async for text in self._stream_openai(
@@ -329,6 +329,17 @@ class ModelGateway:
             tool_calls=tool_calls,
             finish_reason=finish_reason,
         )
+
+    def _resolve_max_tokens(self, value: int | None) -> int:
+        """解析并验证本次请求的输出 token 上限。"""
+        resolved = self.max_tokens if value is None else value
+        if (
+            isinstance(resolved, bool)
+            or not isinstance(resolved, int)
+            or resolved <= 0
+        ):
+            raise ValueError("max_tokens must be a positive integer.")
+        return resolved
 
     @staticmethod
     def _validate_tool_definitions(
