@@ -179,3 +179,9 @@ def test_settings_reject_unknown_or_non_boolean_capability_overrides():
 def test_settings_validate_strict_capability_flag():
     with pytest.raises(TypeError, match="strict_capabilities"):
         ModelSettings(strict_capabilities="true")
+
+
+def test_generic_api_key_is_in_secret_redaction_snapshot(monkeypatch):
+    monkeypatch.setenv("AETHER_API_KEY", "generic-secret-value")
+    manager = SecretManager(env_file=None)
+    assert "generic-secret-value" in manager.get_secrets()
