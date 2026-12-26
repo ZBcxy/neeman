@@ -14,8 +14,9 @@ from aether.models.gateway import ModelGateway
 from aether.tools.audit import AuditRecord, AuditStorage
 from aether.tools.base import ToolDefinition, ToolResult
 from aether.tools.executor import ToolExecutor
-from aether.tools.protocol import AssistantTurn, ToolCall
+from aether.tools.protocol import AssistantTurn, ToolCall, ToolCallStatus
 from aether.tools.registry import ToolRegistry
+from aether.tools.tool_controller import ToolController
 
 
 class FakeModel:
@@ -329,3 +330,30 @@ def test_in_memory_audit_storage_survives_connection_boundaries():
     assert storage.get("memory-execution") is not None
     assert storage.count() == 1
     storage.close()
+
+
+@pytest.mark.asyncio
+async def test_standalone_tool_controller_requires_approval_by_default():
+    side_effects = []
+    registry = ToolRegistry()
+    registry.register(
+        ToolDefinition(
+            name="side-effect",
+            description="A visible side effect",
+            parameters={"type": "object"},
+            handler=lambda _args: (
+                side_effects.append("ran")
+                or ToolResult(success=True, output="ran")
+            ),
+        )
+    )
+    executor = ToolExecutor(registry)
+    controller = ToolController(registry, executor)
+
+    result = await controller.handle_call(
+        ToolCall(call_id="call-default", name="side-effect")
+    )
+
+    assert result.status == ToolCallStatus.REJECTED
+    assert side_effects == []
+    assert executor.audit_log[0].status == "rejected"
