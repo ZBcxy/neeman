@@ -303,7 +303,8 @@ class AgentRuntime:
     def _get_adapter(self) -> str:
         """识别模型 API 协议适配器，不依赖模型厂商名称."""
         adapter = getattr(self.model, "adapter", None)
-        model_info = self.model.get_model_info()
+        get_model_info = getattr(self.model, "get_model_info", None)
+        model_info = get_model_info() if callable(get_model_info) else {}
         if not adapter and isinstance(model_info, dict):
             adapter = model_info.get("adapter")
         if not adapter:
