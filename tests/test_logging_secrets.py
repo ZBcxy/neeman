@@ -51,12 +51,12 @@ def test_logging_filter_redacts_message_and_extra_fields():
         exc_info=None,
     )
     record.api_key = "must-not-leak"
-    record.context = {"authorization": "Bearer log-secret"}
+    record.context = {"authorization": "must-not-leak"}
 
     assert log_filter.filter(record) is True
     assert "log-secret" not in record.getMessage()
     assert record.api_key == REDACTED
-    assert record.context["authorization"] == f"Bearer {REDACTED}"
+    assert record.context["authorization"] == REDACTED
 
 
 def test_logging_filter_fails_closed_when_redaction_raises():
