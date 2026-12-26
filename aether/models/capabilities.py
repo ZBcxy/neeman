@@ -1,12 +1,12 @@
-"""Protocol-level and model-declared capability reporting for Model Gateway.
+"""Protocol and runtime-validated capability reporting for Model Gateway.
 
-A protocol's ability to express a feature is not proof that a particular
-model deployment implements it. Unknown model capabilities remain unknown
-until declared by configuration or validated by a successful request.
+Protocol support describes what an adapter can express. Model support is
+unknown until configured by the user or verified by a successful feature
+request to the selected endpoint.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Mapping
 
@@ -53,40 +53,53 @@ PROTOCOL_CAPABILITIES: dict[str, dict[str, bool]] = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass
 class CapabilityReport:
     adapter: str
     model: str
     protocol: Mapping[str, bool]
     model_overrides: Mapping[str, bool]
     strict: bool
+    verified_capabilities: set[str] = field(default_factory=set)
+
+    def mark_verified(self, capability: str) -> None:
+        if capability in self.protocol and self.protocol[capability]:
+            if self.model_overrides.get(capability) is not False:
+                self.verified_capabilities.add(capability)
 
     def as_dict(self) -> dict:
         capabilities = {}
         for name, protocol_supported in self.protocol.items():
             declared = self.model_overrides.get(name)
+            verified = name in self.verified_capabilities
             if not protocol_supported or declared is False:
                 state = CapabilityState.UNSUPPORTED
-            elif declared is True:
+            elif declared is True or verified:
                 state = CapabilityState.SUPPORTED
             else:
                 state = CapabilityState.UNKNOWN
+            model_state = (
+                CapabilityState.UNSUPPORTED.value
+                if declared is False
+                else (
+                    CapabilityState.SUPPORTED.value
+                    if declared is True or verified
+                    else CapabilityState.UNKNOWN.value
+                )
+            )
             capabilities[name] = {
                 "protocol": (
                     CapabilityState.SUPPORTED.value
                     if protocol_supported
                     else CapabilityState.UNSUPPORTED.value
                 ),
-                "model": (
-                    CapabilityState.UNKNOWN.value
-                    if declared is None
-                    else (
-                        CapabilityState.SUPPORTED.value
-                        if declared
-                        else CapabilityState.UNSUPPORTED.value
-                    )
-                ),
+                "model": model_state,
                 "status": state.value,
+                "source": (
+                    "configuration"
+                    if declared is not None
+                    else ("runtime_validation" if verified else "unknown")
+                ),
             }
         return {
             "adapter": self.adapter,
@@ -135,7 +148,7 @@ def require_capability(
             report.model,
             "the configured model capability profile declares it unsupported",
         )
-    if report.strict and declared is not True:
+    if report.strict and declared is not True and capability not in report.verified_capabilities:
         raise CapabilityError(
             capability,
             report.adapter,
