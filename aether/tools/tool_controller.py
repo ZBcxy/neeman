@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aether.security import (
+    ToolPermission,
     ToolPermissionPolicy,
 )
 from aether.tools.executor import ToolExecutor
@@ -85,17 +86,29 @@ class ToolController:
         )
 
         self.approval_handler = approval_handler
-        self.permission_policy = permission_policy
+        self._permission_policy_explicit = permission_policy is not None
+        self.permission_policy = permission_policy or ToolPermissionPolicy(
+            default_permission=ToolPermission.REQUIRE_APPROVAL,
+            tool_permissions={
+                name: ToolPermission.REQUIRE_APPROVAL
+                for name in self.approval_required_tools
+            },
+        )
 
     async def handle_turn(
         self,
         turn: AssistantTurn,
         timeout: float | None = None,
+        task_id: str | None = None,
     ) -> list[ToolCallResult]:
         """处理模型一轮响应中的所有工具调用。"""
 
         if not isinstance(turn, AssistantTurn):
             raise TypeError("turn must be an AssistantTurn.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
 
         results = []
 
@@ -103,6 +116,7 @@ class ToolController:
             result = await self.handle_call(
                 call,
                 timeout=timeout,
+                task_id=task_id,
             )
             results.append(result)
 
@@ -112,15 +126,27 @@ class ToolController:
         self,
         call: ToolCall,
         timeout: float | None = None,
+        task_id: str | None = None,
     ) -> ToolCallResult:
         """处理单次工具调用。"""
 
         if not isinstance(call, ToolCall):
             raise TypeError("call must be a ToolCall.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
 
         tool = self.registry.get(call.name)
 
         if tool is None:
+            self.executor.record_control_event(
+                call.name,
+                "failed",
+                f"Tool not found: {call.name}",
+                task_id=task_id,
+                tool_call_id=call.call_id,
+            )
             return ToolCallResult(
                 call_id=call.call_id,
                 name=call.name,
@@ -133,6 +159,13 @@ class ToolController:
             decision = self.permission_policy.check(call.name)
 
             if not decision.allowed:
+                self.executor.record_control_event(
+                    call.name,
+                    "rejected",
+                    decision.reason,
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
                 return ToolCallResult(
                     call_id=call.call_id,
                     name=call.name,
@@ -143,16 +176,39 @@ class ToolController:
             requires_approval = decision.requires_approval
 
         else:
-            # 兼容旧版本的审批配置。
-            requires_approval = (
-                call.name in self.approval_required_tools
-            )
+            # Defensive fallback if a caller later clears the policy.
+            requires_approval = True
 
         # 第二层：用户审批。
         if requires_approval:
-            approved = await self._request_approval(call)
+            try:
+                approved = await self._request_approval(call)
+            except Exception as exc:
+                error = self.executor.redactor.redact_text(
+                    f"Approval handler failed: {type(exc).__name__}: {exc}"
+                )
+                self.executor.record_control_event(
+                    call.name,
+                    "failed",
+                    error,
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
+                return ToolCallResult(
+                    call_id=call.call_id,
+                    name=call.name,
+                    status=ToolCallStatus.FAILED,
+                    error=error,
+                )
 
             if not approved:
+                self.executor.record_control_event(
+                    call.name,
+                    "rejected",
+                    "Tool execution was not approved.",
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
                 return ToolCallResult(
                     call_id=call.call_id,
                     name=call.name,
@@ -165,6 +221,8 @@ class ToolController:
             name=call.name,
             arguments=call.arguments,
             timeout=timeout,
+            task_id=task_id,
+            tool_call_id=call.call_id,
         )
 
         if execution_result.success:

@@ -1,6 +1,7 @@
 
 import asyncio
 import inspect
+import logging
 import math
 import time
 
@@ -15,6 +16,7 @@ from jsonschema.exceptions import SchemaError
 from aether.tools.audit import AuditRecord, AuditStorage
 from aether.tools.base import ToolResult
 from aether.tools.registry import ToolRegistry
+from aether.logging.redactor import SecretRedactor
 
 
 @dataclass
@@ -28,6 +30,8 @@ class ExecutionRecord:
     duration_seconds: float
     status: str
     error: str | None = None
+    task_id: str | None = None
+    tool_call_id: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -38,6 +42,8 @@ class ExecutionRecord:
             "duration_seconds": self.duration_seconds,
             "status": self.status,
             "error": self.error,
+            "task_id": self.task_id,
+            "tool_call_id": self.tool_call_id,
         }
 
 
@@ -49,6 +55,7 @@ class ToolExecutor:
         registry: ToolRegistry,
         default_timeout: float = 30.0,
         audit_storage: AuditStorage | None = None,
+        redactor: SecretRedactor | None = None,
     ):
         if (
             isinstance(default_timeout, bool)
@@ -68,6 +75,9 @@ class ToolExecutor:
 
         # SQLite 审计存储。
         self.audit_storage = audit_storage
+        if redactor is not None and not isinstance(redactor, SecretRedactor):
+            raise TypeError("redactor must be a SecretRedactor instance.")
+        self.redactor = redactor or SecretRedactor()
 
         # 最近一次 SQLite 写入错误。
         self.last_audit_storage_error: str | None = None
@@ -77,8 +87,25 @@ class ToolExecutor:
         name: str,
         arguments: dict[str, Any] | None = None,
         timeout: float | None = None,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> ToolResult:
-        """执行工具，并自动生成审计记录。"""
+        """执行工具，并自动生成审计记录。
+
+        注意：同步 handler 通过线程运行时，timeout 只能停止等待，
+        不能强制终止已经运行的线程或回滚其副作用。需要硬隔离的
+        高权限工具必须留待进程级执行边界实现后再开放。
+        """
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
+        if tool_call_id is not None and (
+            not isinstance(tool_call_id, str) or not tool_call_id.strip()
+        ):
+            raise ValueError(
+                "tool_call_id must be a non-empty string or None."
+            )
 
         started_at = datetime.now(timezone.utc)
         monotonic_start = time.perf_counter()
@@ -137,15 +164,21 @@ class ToolExecutor:
 
             if result.success:
                 status = "succeeded"
-            else:
-                status = "failed"
-                error_message = result.error
-
-            return result
+                return ToolResult(
+                    success=True,
+                    output=self.redactor.redact(result.output),
+                )
+            status = "failed"
+            error_message = self.redactor.redact_text(
+                result.error or "Tool execution failed."
+            )
+            return ToolResult(success=False, error=error_message)
 
         except asyncio.TimeoutError:
             status = "timed_out"
-            error_message = f"Tool execution timed out: {name}"
+            error_message = self.redactor.redact_text(
+                f"Tool execution timed out: {name}"
+            )
 
             return ToolResult(
                 success=False,
@@ -159,7 +192,9 @@ class ToolExecutor:
 
         except Exception as exc:
             status = "failed"
-            error_message = f"{type(exc).__name__}: {exc}"
+            error_message = self.redactor.redact_text(
+                f"{type(exc).__name__}: {exc}"
+            )
 
             return ToolResult(
                 success=False,
@@ -178,6 +213,8 @@ class ToolExecutor:
                 duration_seconds=duration,
                 status=status,
                 error=error_message,
+                task_id=task_id,
+                tool_call_id=tool_call_id,
             )
 
             # 第一层：写入内存审计日志。
@@ -197,13 +234,83 @@ class ToolExecutor:
                             duration_seconds=record.duration_seconds,
                             status=record.status,
                             error=record.error,
+                            task_id=record.task_id,
+                            tool_call_id=record.tool_call_id,
                         )
                     )
 
                 except Exception as exc:
-                    self.last_audit_storage_error = (
+                    self.last_audit_storage_error = self.redactor.redact_text(
                         f"{type(exc).__name__}: {exc}"
                     )
+                    logging.getLogger(__name__).error(
+                        "Audit persistence failed: %s",
+                        self.last_audit_storage_error,
+                    )
+
+    def record_control_event(
+        self,
+        name: str,
+        status: str,
+        error: str,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
+    ) -> None:
+        """记录未进入 handler 的工具调用控制结果。"""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Tool name cannot be empty.")
+        if status not in {"rejected", "failed"}:
+            raise ValueError("Control event status must be rejected or failed.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
+        if tool_call_id is not None and (
+            not isinstance(tool_call_id, str) or not tool_call_id.strip()
+        ):
+            raise ValueError(
+                "tool_call_id must be a non-empty string or None."
+            )
+
+        now = datetime.now(timezone.utc)
+        safe_error = self.redactor.redact_text(error)
+        record = ExecutionRecord(
+            execution_id=str(uuid4()),
+            tool_name=name,
+            started_at=now,
+            finished_at=now,
+            duration_seconds=0.0,
+            status=status,
+            error=safe_error,
+            task_id=task_id,
+            tool_call_id=tool_call_id,
+        )
+        self.audit_log.append(record)
+        self.last_audit_storage_error = None
+
+        if self.audit_storage is not None:
+            try:
+                self.audit_storage.save(
+                    AuditRecord(
+                        execution_id=record.execution_id,
+                        tool_name=record.tool_name,
+                        started_at=record.started_at,
+                        finished_at=record.finished_at,
+                        duration_seconds=record.duration_seconds,
+                        status=record.status,
+                        error=record.error,
+                        task_id=record.task_id,
+                        tool_call_id=record.tool_call_id,
+                    )
+                )
+            except Exception as exc:
+                self.last_audit_storage_error = self.redactor.redact_text(
+                    f"{type(exc).__name__}: {exc}"
+                )
+                logging.getLogger(__name__).error(
+                    "Audit persistence failed: %s",
+                    self.last_audit_storage_error,
+                )
 
     def list_audit_records(self) -> list[ExecutionRecord]:
         """返回所有内存审计记录。"""

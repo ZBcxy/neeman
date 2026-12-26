@@ -1,8 +1,10 @@
 
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 from typing import Any
 
 
@@ -39,6 +41,18 @@ class AuditStorage:
 
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
+        self._memory_uri = None
+        self._anchor_connection = None
+
+        if str(db_path) == ":memory:":
+            self._memory_uri = (
+                f"file:aether_audit_{uuid4().hex}?mode=memory&cache=shared"
+            )
+            self._anchor_connection = sqlite3.connect(
+                self._memory_uri,
+                uri=True,
+                timeout=10.0,
+            )
 
         if str(db_path) != ":memory:":
             self.db_path.parent.mkdir(
@@ -49,15 +63,41 @@ class AuditStorage:
         self._initialize_database()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            str(self.db_path),
-            timeout=10.0,
-        )
+        if self._memory_uri is not None:
+            connection = sqlite3.connect(
+                self._memory_uri,
+                uri=True,
+                timeout=10.0,
+            )
+        else:
+            connection = sqlite3.connect(
+                str(self.db_path),
+                timeout=10.0,
+            )
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _connection(self):
+        """确保每次数据库操作都释放独立连接。"""
+        connection = self._connect()
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def close(self) -> None:
+        """释放共享内存数据库的锚定连接。"""
+        if self._anchor_connection is not None:
+            self._anchor_connection.close()
+            self._anchor_connection = None
+
     def _initialize_database(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS audit_records (
@@ -74,11 +114,35 @@ class AuditStorage:
                 """
             )
 
+            # Migrate databases created before task/call correlation
+            # columns were introduced.
+            existing_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(audit_records)"
+                ).fetchall()
+            }
+            if "task_id" not in existing_columns:
+                connection.execute(
+                    "ALTER TABLE audit_records ADD COLUMN task_id TEXT"
+                )
+            if "tool_call_id" not in existing_columns:
+                connection.execute(
+                    "ALTER TABLE audit_records ADD COLUMN tool_call_id TEXT"
+                )
+
             connection.execute(
                 """
                 CREATE INDEX IF NOT EXISTS
                 idx_audit_tool_name
                 ON audit_records(tool_name)
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS
+                idx_audit_task_id
+                ON audit_records(task_id)
                 """
             )
 
@@ -104,7 +168,7 @@ class AuditStorage:
         if not isinstance(record, AuditRecord):
             raise TypeError("Expected an AuditRecord instance.")
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 INSERT INTO audit_records (
@@ -136,7 +200,7 @@ class AuditStorage:
     def get(self, execution_id: str) -> AuditRecord | None:
         """根据执行 ID 获取记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 """
                 SELECT * FROM audit_records
@@ -155,6 +219,8 @@ class AuditStorage:
         end_time: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> list[AuditRecord]:
         """按条件查询审计记录，最新记录优先。"""
 
@@ -183,6 +249,14 @@ class AuditStorage:
             conditions.append("status = ?")
             parameters.append(status)
 
+        if task_id is not None:
+            conditions.append("task_id = ?")
+            parameters.append(task_id)
+
+        if tool_call_id is not None:
+            conditions.append("tool_call_id = ?")
+            parameters.append(tool_call_id)
+
         if start_time is not None:
             conditions.append("started_at >= ?")
             parameters.append(start_time.isoformat())
@@ -206,7 +280,7 @@ class AuditStorage:
             LIMIT ? OFFSET ?
         """
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 query,
                 parameters,
@@ -221,6 +295,8 @@ class AuditStorage:
         self,
         tool_name: str | None = None,
         status: str | None = None,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> int:
         """统计审计记录数量。"""
 
@@ -235,6 +311,14 @@ class AuditStorage:
             conditions.append("status = ?")
             parameters.append(status)
 
+        if task_id is not None:
+            conditions.append("task_id = ?")
+            parameters.append(task_id)
+
+        if tool_call_id is not None:
+            conditions.append("tool_call_id = ?")
+            parameters.append(tool_call_id)
+
         where_clause = (
             "WHERE " + " AND ".join(conditions)
             if conditions
@@ -246,7 +330,7 @@ class AuditStorage:
             {where_clause}
         """
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             return connection.execute(
                 query,
                 parameters,
@@ -255,7 +339,7 @@ class AuditStorage:
     def get_statistics(self) -> dict[str, Any]:
         """获取工具执行统计信息。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             total = connection.execute(
                 "SELECT COUNT(*) FROM audit_records"
             ).fetchone()[0]
@@ -297,7 +381,7 @@ class AuditStorage:
     def delete(self, execution_id: str) -> bool:
         """删除指定审计记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 """
                 DELETE FROM audit_records
@@ -311,7 +395,7 @@ class AuditStorage:
     def clear(self) -> None:
         """清空所有审计记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 "DELETE FROM audit_records"
             )

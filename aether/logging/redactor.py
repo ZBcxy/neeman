@@ -184,21 +184,23 @@ class SecretRedactor:
 
         result = text
 
-        # 第一阶段：精确匹配已登记的真实密钥。
-        # 优先替换较长密钥，避免重叠匹配产生残留。
-        for secret in self._get_secrets_snapshot():
-            result = result.replace(
-                secret,
-                self.replacement,
-            )
-
-        # 第二阶段：使用已有规则处理常见凭据格式。
+        # First sanitize structured credential formats. Running these
+        # patterns before exact-secret replacement prevents the replacement
+        # marker itself from being matched again (for example, a secret in
+        # "credential=<secret>" must not become "[REDACTED]]").
         for pattern in self._text_patterns:
             result = pattern.sub(
                 lambda match: (
                     match.group(1) + self.replacement
                 ),
                 result,
+            )
+
+        # Then replace registered literal secrets, longest values first.
+        for secret in self._get_secrets_snapshot():
+            result = result.replace(
+                secret,
+                self.replacement,
             )
 
         return result
@@ -232,4 +234,13 @@ class SecretRedactor:
         if isinstance(data, str):
             return self.redact_text(data)
 
-        return data
+        if isinstance(data, bytes):
+            return self.redact_text(
+                data.decode("utf-8", errors="replace")
+            )
+
+        if data is None or isinstance(data, (bool, int, float)):
+            return data
+
+        # Unknown objects may stringify to text containing credentials.
+        return self.redact_text(str(data))

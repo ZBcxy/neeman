@@ -452,6 +452,21 @@ Aether 将分阶段建设。
 - [x] Configuration System 基础
 - [x] Logging 与 Secret Redaction 基础
 
+Phase 1 的模块清单表示基础组件已经存在；完成 Phase 1 还要求它们在应用启动、模型调用、工具执行、审计和日志链路中正确集成，并由仓库内可复现的测试覆盖。
+
+**Phase 1 集成验收边界：**
+- 配置优先级：`config/settings.json` 提供 typed defaults；`.env` / 进程环境中的 `AETHER_PROVIDER` 覆盖供应商，匹配供应商的 `*_MODEL` 与 `*_BASE_URL` 覆盖模型名和地址；API Key 只从环境变量或 `.env` 读取，不进入 JSON。
+- Runtime 使用已加载的 typed settings；模型凭据只通过 SecretManager 提供。
+- Model Gateway 不在 import 时修改进程环境，并遵循配置与环境变量覆盖规则。
+- 空 Tool Registry 可以被显式保留，不会意外注入内置工具。
+- 所有工具调用都经过权限策略；拒绝和失败也进入审计记录。
+- 工具结果、异常和审计错误在返回或持久化前经过 Secret Redaction。
+- CLI 默认接入 SQLite Tool Audit 和受保护的日志输出。
+- 工具审计记录关联 task ID、tool-call ID 和 execution ID。
+- 测试文件由 Git 跟踪，CI 在 Windows/Linux 与 Python 3.11/3.12 上运行。
+
+**明确的后续阶段边界：** 当前同步工具的 timeout 只能停止等待，不能终止已运行的线程或撤销其副作用。需要强制终止和副作用隔离的高权限工具必须等待 Phase 2 的进程级执行边界，不得将线程 timeout 当作安全沙箱。
+
 ### Phase 2 — Security & Reliability
 
 建立安全与可靠性基础。
