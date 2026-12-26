@@ -53,6 +53,7 @@ def approve_tool_call(call: ToolCall) -> bool:
 
 async def main():
     show_banner()
+    audit_storage = None
 
     try:
         settings = SettingsLoader().load()
@@ -75,6 +76,8 @@ async def main():
             redactor=redactor,
         )
     except Exception as exc:
+        if audit_storage is not None:
+            audit_storage.close()
         shutdown_logging()
         console.print(f"[red]Initialization failed: {approval_redactor.redact_text(str(exc))}[/red]")
         return
