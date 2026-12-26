@@ -243,6 +243,56 @@ class ToolExecutor:
                         f"{type(exc).__name__}: {exc}"
                     )
 
+    def record_control_event(
+        self,
+        name: str,
+        status: str,
+        error: str,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
+    ) -> None:
+        """记录未进入 handler 的工具调用控制结果。"""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Tool name cannot be empty.")
+        if status not in {"rejected", "failed"}:
+            raise ValueError("Control event status must be rejected or failed.")
+
+        now = datetime.now(timezone.utc)
+        safe_error = self.redactor.redact_text(error)
+        record = ExecutionRecord(
+            execution_id=str(uuid4()),
+            tool_name=name,
+            started_at=now,
+            finished_at=now,
+            duration_seconds=0.0,
+            status=status,
+            error=safe_error,
+            task_id=task_id,
+            tool_call_id=tool_call_id,
+        )
+        self.audit_log.append(record)
+        self.last_audit_storage_error = None
+
+        if self.audit_storage is not None:
+            try:
+                self.audit_storage.save(
+                    AuditRecord(
+                        execution_id=record.execution_id,
+                        tool_name=record.tool_name,
+                        started_at=record.started_at,
+                        finished_at=record.finished_at,
+                        duration_seconds=record.duration_seconds,
+                        status=record.status,
+                        error=record.error,
+                        task_id=record.task_id,
+                        tool_call_id=record.tool_call_id,
+                    )
+                )
+            except Exception as exc:
+                self.last_audit_storage_error = self.redactor.redact_text(
+                    f"{type(exc).__name__}: {exc}"
+                )
+
     def list_audit_records(self) -> list[ExecutionRecord]:
         """返回所有内存审计记录。"""
 
