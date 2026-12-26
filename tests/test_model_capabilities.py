@@ -1,4 +1,3 @@
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -136,6 +135,37 @@ async def test_structured_output_rejects_invalid_model_json(monkeypatch):
             messages=[],
             schema={"type": "object"},
         )
+
+
+
+def test_declared_unsupported_capability_is_rejected_before_provider_request(monkeypatch):
+    captured = {"calls": 0}
+
+    async def create(**_kwargs):
+        captured["calls"] += 1
+        raise AssertionError("provider must not be called")
+
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    monkeypatch.setenv("AETHER_ADAPTER", "openai_compatible")
+    monkeypatch.setenv("AETHER_API_KEY", "generic-secret")
+    monkeypatch.setattr(gateway_module, "AsyncOpenAI", lambda **_kwargs: client)
+    gateway = ModelGateway(
+        settings=ModelSettings(capabilities={"tool_calling": False}),
+        secret_manager=SecretManager(env_file=None),
+    )
+
+    with pytest.raises(CapabilityError, match="declares it unsupported"):
+        await gateway.generate_turn(
+            messages=[],
+            tools=[{
+                "name": "local_tool",
+                "description": "A test tool",
+                "parameters": {"type": "object", "properties": {}},
+            }],
+        )
+    assert captured["calls"] == 0
 
 
 def test_settings_reject_unknown_or_non_boolean_capability_overrides():
