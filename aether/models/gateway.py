@@ -274,7 +274,7 @@ class ModelGateway:
             response = await self.client.chat.completions.create(**request)
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if status in {400, 404, 422}:
+            if self._is_feature_rejection(exc, "structured_output"):
                 raise CapabilityError(
                     "structured_output",
                     self.adapter,
@@ -338,7 +338,7 @@ class ModelGateway:
                 normalized_tools,
                 max_tokens,
             )
-            if normalized_tools:
+            if normalized_tools and turn.has_tool_calls:
                 self._mark_capability_verified("tool_calling")
             return turn
 
@@ -386,7 +386,7 @@ class ModelGateway:
             response = await self.client.chat.completions.create(**request)
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if tools and status in {400, 404, 422}:
+            if tools and self._is_feature_rejection(exc, "tool_calling"):
                 raise CapabilityError(
                     "tool_calling",
                     self.adapter,
@@ -483,7 +483,7 @@ class ModelGateway:
             response = await self.client.messages.create(**request)
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if tools and status in {400, 404, 422}:
+            if tools and self._is_feature_rejection(exc, "tool_calling"):
                 raise CapabilityError(
                     "tool_calling",
                     self.adapter,
@@ -526,6 +526,32 @@ class ModelGateway:
             content=content,
             tool_calls=tool_calls,
             finish_reason=finish_reason,
+        )
+
+    @staticmethod
+    def _is_feature_rejection(exc: Exception, capability: str) -> bool:
+        """Avoid classifying unrelated HTTP validation errors as capability failures."""
+        if getattr(exc, "status_code", None) not in {400, 404, 422}:
+            return False
+        message = str(exc).lower()
+        feature_terms = {
+            "tool_calling": ("tool", "function calling", "tool_choice"),
+            "streaming": ("stream", "streaming"),
+            "structured_output": ("json_schema", "response_format", "structured output"),
+        }
+        rejection_terms = (
+            "unsupported",
+            "not supported",
+            "does not support",
+            "not support",
+            "unknown parameter",
+            "unrecognized parameter",
+            "not implemented",
+            "not available",
+        )
+        return (
+            any(term in message for term in feature_terms[capability])
+            and any(term in message for term in rejection_terms)
         )
 
     def _resolve_max_tokens(self, value: int | None) -> int:
@@ -620,7 +646,7 @@ class ModelGateway:
                     yield content
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if status in {400, 404, 422}:
+            if self._is_feature_rejection(exc, "streaming"):
                 raise CapabilityError(
                     "streaming",
                     self.adapter,
@@ -663,7 +689,7 @@ class ModelGateway:
                         yield text
         except Exception as exc:
             status = getattr(exc, "status_code", None)
-            if status in {400, 404, 422}:
+            if self._is_feature_rejection(exc, "streaming"):
                 raise CapabilityError(
                     "streaming",
                     self.adapter,
