@@ -207,7 +207,7 @@ class AgentRuntime:
             task.result = "".join(result_parts)
             task.set_status(TaskStatus.COMPLETED)
         except Exception as exc:
-            task.error = str(exc)
+            task.error = self.redactor.redact_text(str(exc))
             task.set_status(TaskStatus.FAILED)
             raise
 
