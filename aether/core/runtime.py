@@ -86,8 +86,13 @@ class AgentRuntime:
             secrets=self.secret_manager.get_secrets()
         )
         if tool_executor is not None and redactor is None:
+            if not isinstance(tool_executor.redactor, SecretRedactor):
+                raise TypeError(
+                    "Injected ToolExecutor must use a SecretRedactor."
+                )
             # Preserve an injected executor's redaction policy while adding
             # secrets known to the runtime's shared SecretManager.
+            self.redactor = tool_executor.redactor
             for secret in self.secret_manager.get_secrets():
                 self.redactor.add_secret(secret)
         self.tasks: dict[str, AgentTask] = {};
