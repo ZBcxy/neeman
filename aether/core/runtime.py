@@ -266,9 +266,9 @@ class AgentRuntime:
                     f"{self.max_tool_rounds}"
                 )
             tool_rounds += 1
-            provider = self._get_provider()
+            adapter = self._get_adapter()
 
-            if provider == "anthropic":
+            if adapter == "anthropic":
                 self._append_anthropic_assistant_message(messages, turn)
             else:
                 self._append_openai_assistant_message(messages, turn)
@@ -277,7 +277,7 @@ class AgentRuntime:
                 turn,
                 task_id=task.task_id,
             )
-            if provider == "anthropic":
+            if adapter == "anthropic":
                 self._append_anthropic_tool_results(messages, results)
             else:
                 self._append_openai_tool_results(messages, results)
@@ -300,22 +300,36 @@ class AgentRuntime:
             for tool in self.tool_registry.list_tools()
         ]
 
-    def _get_provider(self) -> str:
-        """识别当前模型提供商."""
-        provider = getattr(self.model, "provider", None)
-        if not provider:
-            model_info = self.model.get_model_info()
-            if isinstance(model_info, dict):
-                provider = model_info.get("provider")
-        if not isinstance(provider, str) or not provider.strip():
+    def _get_adapter(self) -> str:
+        """识别模型 API 协议适配器，不依赖模型厂商名称."""
+        adapter = getattr(self.model, "adapter", None)
+        model_info = self.model.get_model_info()
+        if not adapter and isinstance(model_info, dict):
+            adapter = model_info.get("adapter")
+        if not adapter:
+            # Backward compatibility for injected gateways exposing only
+            # the historical provider field.
+            adapter = getattr(self.model, "provider", None)
+        if not adapter and isinstance(model_info, dict):
+            adapter = model_info.get("provider")
+        if not isinstance(adapter, str) or not adapter.strip():
             raise RuntimeError(
-                "Cannot determine model provider. "
-                "ModelGateway must expose its provider."
+                "Cannot determine model adapter. "
+                "ModelGateway must expose its adapter."
             )
-        provider = provider.lower().strip()
-        if provider not in {"openai", "deepseek", "anthropic"}:
-            raise ValueError(f"Unsupported model provider: {provider}")
-        return provider
+        adapter = adapter.lower().strip()
+        adapter_aliases = {
+            "openai": "openai_compatible",
+            "deepseek": "openai_compatible",
+        }
+        adapter = adapter_aliases.get(adapter, adapter)
+        if adapter not in {"openai_compatible", "anthropic"}:
+            raise ValueError(f"Unsupported model adapter: {adapter}")
+        return adapter
+
+    def _get_provider(self) -> str:
+        """Deprecated compatibility alias; returns the protocol adapter."""
+        return self._get_adapter()
 
     @staticmethod
     def _append_openai_assistant_message(
