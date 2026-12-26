@@ -1,5 +1,6 @@
 
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +77,19 @@ class AuditStorage:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _connection(self):
+        """确保每次数据库操作都释放独立连接。"""
+        connection = self._connect()
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def close(self) -> None:
         """释放共享内存数据库的锚定连接。"""
         if self._anchor_connection is not None:
@@ -83,7 +97,7 @@ class AuditStorage:
             self._anchor_connection = None
 
     def _initialize_database(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS audit_records (
