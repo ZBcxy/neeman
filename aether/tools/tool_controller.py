@@ -181,7 +181,25 @@ class ToolController:
 
         # 第二层：用户审批。
         if requires_approval:
-            approved = await self._request_approval(call)
+            try:
+                approved = await self._request_approval(call)
+            except Exception as exc:
+                error = self.executor.redactor.redact_text(
+                    f"Approval handler failed: {type(exc).__name__}: {exc}"
+                )
+                self.executor.record_control_event(
+                    call.name,
+                    "failed",
+                    error,
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
+                return ToolCallResult(
+                    call_id=call.call_id,
+                    name=call.name,
+                    status=ToolCallStatus.FAILED,
+                    error=error,
+                )
 
             if not approved:
                 self.executor.record_control_event(
