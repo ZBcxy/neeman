@@ -71,8 +71,9 @@ class AppSettings:
 
 @dataclass
 class ModelSettings:
-    # `provider` remains a legacy key; its value selects an API adapter.
-    provider: str = "openai_compatible"
+    adapter: str = "openai_compatible"
+    # Legacy key retained for existing settings files; it is not a vendor catalog.
+    provider: str | None = None
     model: str = "gpt-4o"
     temperature: float = 0.7
     max_tokens: int = 4096
@@ -82,17 +83,13 @@ class ModelSettings:
     strict_capabilities: bool = False
 
     def __post_init__(self):
-        supported_providers = {
-            "openai_compatible",
-            "openai",
-            "anthropic",
-            "deepseek",
-        }
+        supported_adapters = {"openai_compatible", "anthropic"}
+        legacy_provider_aliases = {"openai", "deepseek", "anthropic"}
 
-        if self.provider not in supported_providers:
-            raise ValueError(
-                f"Unsupported model adapter: {self.provider}"
-            )
+        if self.adapter not in supported_adapters:
+            raise ValueError(f"Unsupported model adapter: {self.adapter}")
+        if self.provider is not None and self.provider not in legacy_provider_aliases:
+            raise ValueError(f"Unsupported legacy model provider: {self.provider}")
 
         if not isinstance(self.model, str) or not self.model.strip():
             raise ValueError("Model name cannot be empty.")
