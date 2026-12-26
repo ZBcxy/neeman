@@ -135,6 +135,8 @@ class ModelSettings:
         }
         if not isinstance(self.capabilities, dict):
             raise TypeError("capabilities must be a dictionary.")
+        if any(not isinstance(key, str) for key in self.capabilities):
+            raise TypeError("Model capability names must be strings.")
         unknown_capabilities = set(self.capabilities) - allowed_capabilities
         if unknown_capabilities:
             raise ValueError(
