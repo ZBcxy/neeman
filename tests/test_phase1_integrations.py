@@ -357,3 +357,34 @@ async def test_standalone_tool_controller_requires_approval_by_default():
     assert result.status == ToolCallStatus.REJECTED
     assert side_effects == []
     assert executor.audit_log[0].status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_invalid_approval_handler_fails_closed_and_is_audited():
+    side_effects = []
+    registry = ToolRegistry()
+    registry.register(
+        ToolDefinition(
+            name="guarded",
+            description="A guarded side effect",
+            parameters={"type": "object"},
+            handler=lambda _args: (
+                side_effects.append("ran")
+                or ToolResult(success=True, output="ran")
+            ),
+        )
+    )
+    executor = ToolExecutor(registry)
+    controller = ToolController(
+        registry,
+        executor,
+        approval_handler=lambda _call: "yes",
+    )
+
+    result = await controller.handle_call(
+        ToolCall(call_id="call-invalid-approval", name="guarded")
+    )
+
+    assert result.status == ToolCallStatus.FAILED
+    assert side_effects == []
+    assert executor.audit_log[0].status == "failed"
