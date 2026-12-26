@@ -103,7 +103,7 @@ AETHER_BASE_URL=https://your-endpoint.example/v1
 ```json
 {
   "model": {
-    "provider": "openai_compatible",
+    "adapter": "openai_compatible",
     "model": "your-model-id",
     "capabilities": {
       "tool_calling": true,
