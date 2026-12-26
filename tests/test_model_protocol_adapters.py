@@ -40,7 +40,7 @@ def test_openai_compatible_adapter_connects_to_local_api_without_key(monkeypatch
 
     monkeypatch.setattr(gateway_module, "AsyncOpenAI", make_client)
     gateway = ModelGateway(
-        settings=ModelSettings(provider="openai_compatible"),
+        settings=ModelSettings(adapter="openai_compatible"),
         secret_manager=SecretManager(env_file=None),
     )
 
@@ -64,7 +64,7 @@ def test_openai_compatible_adapter_uses_generic_cloud_credentials(monkeypatch):
 
     monkeypatch.setattr(gateway_module, "AsyncOpenAI", make_client)
     gateway = ModelGateway(
-        settings=ModelSettings(provider="openai_compatible"),
+        settings=ModelSettings(adapter="openai_compatible"),
         secret_manager=SecretManager(env_file=None),
     )
 
