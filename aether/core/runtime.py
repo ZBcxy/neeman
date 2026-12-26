@@ -155,15 +155,15 @@ class AgentRuntime:
         if tool_controller is not None:
             if (
                 permission_policy is not None
-                and tool_controller.permission_policy is not None
+                and tool_controller._permission_policy_explicit
             ):
                 raise ValueError(
-                    "ToolController already has a permission policy; "
-                    "do not also pass permission_policy."
+                    "ToolController already has an explicit permission "
+                    "policy; do not also pass permission_policy."
                 )
-            if tool_controller.permission_policy is None:
-                # An injected controller must not silently bypass the
-                # runtime's configured default security policy.
+            if not tool_controller._permission_policy_explicit:
+                # Replace the controller's safe standalone default with
+                # the policy composed from this Runtime's Settings.
                 tool_controller.permission_policy = effective_policy
 
         self.tool_controller = (
