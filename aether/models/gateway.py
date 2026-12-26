@@ -186,6 +186,9 @@ class ModelGateway:
     def require_capability(self, capability: str) -> None:
         _require_capability(self.capability_report, capability)
 
+    def _mark_capability_verified(self, capability: str) -> None:
+        self.capability_report.mark_verified(capability)
+
     async def stream(
         self,
         messages: list[dict],
@@ -200,12 +203,14 @@ class ModelGateway:
                 messages, max_tokens
             ):
                 yield text
+            self._mark_capability_verified("streaming")
 
         elif self.adapter == "anthropic":
             async for text in self._stream_anthropic(
                 messages, max_tokens
             ):
                 yield text
+            self._mark_capability_verified("streaming")
 
         else:
             raise RuntimeError("Invalid model provider.")
@@ -298,6 +303,7 @@ class ModelGateway:
             )
         if not isinstance(value, dict):
             raise ValueError("Structured output must be a JSON object.")
+        self._mark_capability_verified("structured_output")
         return value
 
     async def generate_turn(
@@ -327,18 +333,24 @@ class ModelGateway:
             self.require_capability("tool_calling")
 
         if self.adapter == "openai_compatible":
-            return await self._generate_openai_turn(
+            turn = await self._generate_openai_turn(
                 messages,
                 normalized_tools,
                 max_tokens,
             )
+            if normalized_tools:
+                self._mark_capability_verified("tool_calling")
+            return turn
 
         if self.adapter == "anthropic":
-            return await self._generate_anthropic_turn(
+            turn = await self._generate_anthropic_turn(
                 messages,
                 normalized_tools,
                 max_tokens,
             )
+            if normalized_tools:
+                self._mark_capability_verified("tool_calling")
+            return turn
 
         raise RuntimeError("Invalid model provider.")
 
