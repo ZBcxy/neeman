@@ -592,7 +592,6 @@ class ModelGateway:
         messages: list[dict],
         max_tokens: int,
     ) -> AsyncIterator[str]:
-
         try:
             response = await self.client.chat.completions.create(
                 model=self.model,
@@ -601,6 +600,12 @@ class ModelGateway:
                 temperature=self.temperature,
                 stream=True,
             )
+            async for chunk in response:
+                if not chunk.choices:
+                    continue
+                content = chunk.choices[0].delta.content
+                if isinstance(content, str) and content:
+                    yield content
         except Exception as exc:
             status = getattr(exc, "status_code", None)
             if status in {400, 404, 422}:
@@ -611,15 +616,6 @@ class ModelGateway:
                     f"the endpoint rejected a streaming request (HTTP {status})",
                 ) from exc
             raise
-
-        async for chunk in response:
-            if not chunk.choices:
-                continue
-
-            content = chunk.choices[0].delta.content
-
-            if isinstance(content, str) and content:
-                yield content
 
     async def _stream_anthropic(
         self,
