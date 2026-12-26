@@ -1,6 +1,7 @@
 
 import asyncio
 import inspect
+import logging
 import math
 import time
 
@@ -242,6 +243,10 @@ class ToolExecutor:
                     self.last_audit_storage_error = self.redactor.redact_text(
                         f"{type(exc).__name__}: {exc}"
                     )
+                    logging.getLogger(__name__).error(
+                        "Audit persistence failed: %s",
+                        self.last_audit_storage_error,
+                    )
 
     def record_control_event(
         self,
@@ -291,6 +296,10 @@ class ToolExecutor:
             except Exception as exc:
                 self.last_audit_storage_error = self.redactor.redact_text(
                     f"{type(exc).__name__}: {exc}"
+                )
+                logging.getLogger(__name__).error(
+                    "Audit persistence failed: %s",
+                    self.last_audit_storage_error,
                 )
 
     def list_audit_records(self) -> list[ExecutionRecord]:
