@@ -47,6 +47,7 @@ async def test_openai_gateway_normalizes_tool_calls_and_uses_settings(monkeypatc
             completions=SimpleNamespace(create=create)
         )
     )
+    monkeypatch.delenv("AETHER_ADAPTER", raising=False)
     monkeypatch.delenv("AETHER_PROVIDER", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test-key")
     monkeypatch.setattr(
@@ -98,6 +99,7 @@ async def test_anthropic_gateway_normalizes_text_and_tool_use(monkeypatch):
     client = SimpleNamespace(
         messages=SimpleNamespace(create=create)
     )
+    monkeypatch.delenv("AETHER_ADAPTER", raising=False)
     monkeypatch.setenv("AETHER_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test-key")
     monkeypatch.setattr(
@@ -151,6 +153,7 @@ def test_gateway_rejects_non_dictionary_parameters():
 
 @pytest.mark.asyncio
 async def test_gateway_rejects_invalid_request_token_limit(monkeypatch):
+    monkeypatch.delenv("AETHER_ADAPTER", raising=False)
     monkeypatch.delenv("AETHER_PROVIDER", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test-key")
     monkeypatch.setattr(
