@@ -147,3 +147,21 @@ def test_gateway_rejects_non_dictionary_parameters():
                 "parameters": [],
             }]
         )
+
+
+@pytest.mark.asyncio
+async def test_gateway_rejects_invalid_request_token_limit(monkeypatch):
+    monkeypatch.delenv("AETHER_PROVIDER", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test-key")
+    monkeypatch.setattr(
+        gateway_module,
+        "AsyncOpenAI",
+        lambda **_kwargs: SimpleNamespace(),
+    )
+    gateway = ModelGateway(
+        settings=ModelSettings(provider="openai"),
+        secret_manager=SecretManager(env_file=None),
+    )
+
+    with pytest.raises(ValueError, match="positive integer"):
+        await gateway.generate_turn(messages=[], max_tokens=0)
