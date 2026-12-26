@@ -97,6 +97,10 @@ class ToolController:
 
         if not isinstance(turn, AssistantTurn):
             raise TypeError("turn must be an AssistantTurn.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
 
         results = []
 
@@ -120,6 +124,10 @@ class ToolController:
 
         if not isinstance(call, ToolCall):
             raise TypeError("call must be a ToolCall.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
 
         tool = self.registry.get(call.name)
 
