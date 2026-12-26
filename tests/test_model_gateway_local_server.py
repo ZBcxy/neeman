@@ -142,6 +142,7 @@ async def test_local_openai_compatible_endpoint_supports_chat_and_tool_calls(mon
             assert turn.tool_calls[0].name == "local_tool"
             assert state["requests"][0]["model"] == "arbitrary/local-model:latest"
             assert state["requests"][0]["tools"]
+            assert gateway.get_capabilities()["capabilities"]["tool_calling"]["source"] == "runtime_validation"
         finally:
             await gateway.close()
 
@@ -157,6 +158,7 @@ async def test_local_openai_compatible_endpoint_streams_text(monkeypatch):
                 )
             ]
             assert "".join(parts) == "local-stream-ok"
+            assert gateway.get_capabilities()["capabilities"]["streaming"]["status"] == "supported"
         finally:
             await gateway.close()
 
@@ -178,6 +180,7 @@ async def test_local_openai_compatible_endpoint_validates_structured_output(monk
             )
             assert result == {"answer": 42}
             assert state["requests"][0]["response_format"]["type"] == "json_schema"
+            assert gateway.get_capabilities()["capabilities"]["structured_output"]["source"] == "runtime_validation"
         finally:
             await gateway.close()
 
