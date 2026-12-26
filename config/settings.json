@@ -14,7 +14,11 @@
     },
     "runtime": {
         "max_tool_rounds": 8,
-        "stream": true
+        "stream": true,
+        "planning_enabled": true,
+        "max_plan_steps": 12,
+        "max_replans": 2,
+        "max_step_attempts": 2
     },
     "security": {
         "default_tool_permission": "require_approval",

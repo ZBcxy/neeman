@@ -15,6 +15,10 @@ DEFAULT_SETTINGS = {
     "runtime": {
         "max_tool_rounds": 8,
         "stream": True,
+        "planning_enabled": True,
+        "max_plan_steps": 12,
+        "max_replans": 2,
+        "max_step_attempts": 2,
     },
     "security": {
         "default_tool_permission": "require_approval",

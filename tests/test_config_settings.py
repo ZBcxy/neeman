@@ -18,6 +18,9 @@ def test_default_settings():
     assert settings.model.provider == "openai"
     assert settings.model.temperature == 0.7
     assert settings.runtime.max_tool_rounds == 8
+    assert settings.runtime.planning_enabled is True
+    assert settings.runtime.max_plan_steps == 12
+    assert settings.runtime.max_replans == 2
     assert settings.security.default_tool_permission == "require_approval"
     assert settings.storage.database == "data/aether.db"
 
@@ -384,3 +387,18 @@ def test_subscriber_receives_immutable_snapshot():
         assert isinstance(received[-1], tuple)
     finally:
         unsubscribe()
+
+
+
+def test_runtime_settings_reject_invalid_planning_limits():
+    with pytest.raises(ValueError):
+        RuntimeSettings(max_plan_steps=0)
+    with pytest.raises(ValueError):
+        RuntimeSettings(max_replans=-1)
+    with pytest.raises(ValueError):
+        RuntimeSettings(max_step_attempts=0)
+
+
+def test_runtime_settings_reject_non_boolean_planning_flag():
+    with pytest.raises(TypeError):
+        RuntimeSettings(planning_enabled="yes")

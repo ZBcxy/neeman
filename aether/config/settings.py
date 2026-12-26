@@ -129,6 +129,10 @@ class ModelSettings:
 class RuntimeSettings:
     max_tool_rounds: int = 8
     stream: bool = True
+    planning_enabled: bool = True
+    max_plan_steps: int = 12
+    max_replans: int = 2
+    max_step_attempts: int = 2
 
     def __post_init__(self):
         if (
@@ -142,6 +146,18 @@ class RuntimeSettings:
 
         if not isinstance(self.stream, bool):
             raise TypeError("stream must be a boolean.")
+
+        if not isinstance(self.planning_enabled, bool):
+            raise TypeError("planning_enabled must be a boolean.")
+
+        for name in ("max_plan_steps", "max_replans", "max_step_attempts"):
+            value = getattr(self, name)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value < 1
+            ):
+                raise ValueError(f"{name} must be a positive integer.")
 
 
 @dataclass

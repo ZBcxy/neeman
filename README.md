@@ -492,6 +492,16 @@ Phase 1 的模块清单表示基础组件已经存在；完成 Phase 1 还要求
 - [ ] 长时间任务管理
 - [ ] 结果验证与自我纠错
 
+**Phase 3 implementation notes (acceptance pending):**
+- Planning is enabled by default and uses the existing model text-generation interface; it does not depend on a specific model vendor.
+- Model-generated plans are parsed as JSON and locally validated for step shape, dependency references, unique IDs, and DAG cycles before execution.
+- Steps execute through the existing Runtime tool-permission and tool-execution path. Actual tool-call results are retained as step evidence and supplied to the result reviewer. Each step and the overall task outcome are reviewed, with bounded retries and replanning.
+- Task plans, step results, tool evidence, revision counters, and task status are persisted in SQLite when TaskStorage is configured. The CLI uses the same database file as tool audit storage.
+- On restart, in-flight steps are marked interrupted. A user must reconcile a potentially side-effecting step before the task can resume; Aether does not blindly repeat an operation whose completion is uncertain. The CLI provides `/tasks`, `/plan`, `/resume`, and `/resolve` commands for task inspection and recovery.
+- Result review is model-assisted and is not a substitute for independent verification of external side effects. Tool approvals remain in force.
+- DAG dependencies are honored, but currently ready steps execute sequentially; parallel step scheduling is not part of this phase.
+- Task records are stored in local SQLite with secret redaction, but this phase does not add database encryption, a hardened storage ACL, or multi-process task leases; those controls belong to the final Security & Reliability phase.
+
 ### Phase 4 — Memory & Knowledge
 
 建立独立记忆与知识体系。
