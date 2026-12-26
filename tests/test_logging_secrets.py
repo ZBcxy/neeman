@@ -109,3 +109,4 @@ def test_logging_setup_protects_file_handler_and_secret_rotation(tmp_path):
     content = (tmp_path / "secure.log").read_text(encoding="utf-8")
     assert "log-file-secret" not in content
     assert REDACTED in content
+    manager.remove_secret("CUSTOM_LOG_TOKEN")
