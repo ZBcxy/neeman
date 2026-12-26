@@ -6,7 +6,12 @@ from rich.panel import Panel
 from rich.prompt import Confirm
 
 from aether.config.loader import SettingsLoader
+from aether.config.paths import PathManager
+from aether.config.secrets import SecretManager
 from aether.core.runtime import AgentRuntime
+from aether.logging.redactor import SecretRedactor
+from aether.logging.setup import setup_logging, shutdown_logging
+from aether.tools.audit import AuditStorage
 from aether.tools.protocol import ToolCall
 
 
@@ -50,11 +55,27 @@ async def main():
 
     try:
         settings = SettingsLoader().load()
+        secret_manager = SecretManager()
+        redactor = SecretRedactor(
+            secrets=secret_manager.get_secrets()
+        )
+        setup_logging(
+            console=False,
+            secret_manager=secret_manager,
+            redactor=redactor,
+        )
+        audit_storage = AuditStorage(
+            PathManager().database_path(settings.storage.database)
+        )
         runtime = AgentRuntime(
             settings=settings,
             approval_handler=approve_tool_call,
+            audit_storage=audit_storage,
+            secret_manager=secret_manager,
+            redactor=redactor,
         )
     except Exception as exc:
+        shutdown_logging()
         console.print(f"[red]Initialization failed: {exc}[/red]")
         return
 
@@ -123,6 +144,7 @@ async def main():
                 console.print(f"\n[red]Task failed: {exc}[/red]\n")
     finally:
         await runtime.close()
+        shutdown_logging()
         console.print("[dim]Aether stopped.[/dim]")
 
 
