@@ -1,4 +1,6 @@
 
+import math
+
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any
 
@@ -111,6 +113,7 @@ class ModelSettings:
         if (
             isinstance(self.timeout, bool)
             or not isinstance(self.timeout, (int, float))
+            or not math.isfinite(self.timeout)
             or self.timeout <= 0
         ):
             raise ValueError("timeout must be a positive number.")
