@@ -13,23 +13,33 @@ Phase 3 covers:
 
 ## Acceptance evidence
 
-Status: **Implementation complete; automated and interactive acceptance pending.**
+Status: **Windows local acceptance passed; GitHub Actions cross-platform validation remains blocked before job steps start. Phase 3 is not yet fully closed.**
 
-The implementation branch adds focused tests for:
+### Automated validation (Windows)
 
-- Plan serialization, dependency validation, and cycle rejection.
-- Invalid model-plan rejection.
-- Step verification using assistant output and observed tool-call evidence.
-- Bounded retries, replanning, and preservation of completed work.
-- Overall-goal verification and goal-level replanning.
-- Prior-step result context for subsequent steps.
-- SQLite persistence across database reopen.
-- Interrupted-step recovery and explicit reconciliation.
-- Post-tool failure handling that prevents blind replay.
-- Audit correlation to the parent task ID.
-- Secret redaction before task-state persistence.
+- `python -m compileall -q aether main.py tests` — passed.
+- `python -m pytest -q` — **407 passed in 7.38s**.
+- `python -m pytest -q tests/test_planning_interruption.py tests/test_planning_resume.py tests/test_planning_tool_evidence.py` — **3 passed in 3.09s**.
 
-The complete cross-platform workflow and Windows CLI smoke test must pass before Phase 3 is marked accepted.
+The focused interruption/resume/evidence tests were rerun separately and are included in the full-suite total; they are not additional unique tests.
+
+### Interactive Windows CLI validation
+
+Performed against the Phase 3 branch using the configured DeepSeek provider:
+
+- CLI startup initialized Agent Runtime, Model Gateway, Planning Engine, and Task Recovery Storage.
+- A real planning task decomposed a calculator request into two DAG steps.
+- The calculator tool approval prompt displayed the tool name and arguments and defaulted to denial; explicit user approval allowed execution.
+- Calculator returned `56088` for `123 × 456`; the assistant reported the matching result.
+- `/tasks` displayed the completed task, task ID, plan revision, and step count.
+- `/plan <task_id>` displayed the two-step dependency chain and persisted calculator evidence (`succeeded`, output `56088`).
+- After exiting and restarting the CLI, `/tasks` still displayed the same completed task, confirming task persistence across process restart.
+
+### GitHub Actions status
+
+The push and pull-request workflow runs for head commit `a03372df321aa6c6d383eb3264f23b47368eea7c` both concluded as failures. Each run reported all four matrix jobs as failed, but every job had `steps: null` and `logs_url: null`. Failed jobs were rerun and returned the same no-step/no-log result.
+
+These results do **not** establish a test assertion failure, nor do they establish a successful CI run. The runner/job-startup cause is undetermined. Cross-platform CI validation remains outstanding.
 
 ## Operational limits
 
@@ -38,5 +48,6 @@ The complete cross-platform workflow and Windows CLI smoke test must pass before
 - An interrupted or post-tool-failure step requires user reconciliation before resume.
 - SQLite task state is redacted but not encrypted.
 - There is no multi-process task lease or distributed scheduler.
+- Interactive CLI acceptance exercised a successful task and restart persistence. A real process interruption during an in-flight external side effect was not induced manually; interruption safety is covered by automated tests.
 
 The storage hardening and multi-process controls are deferred to the final Security & Reliability phase.
