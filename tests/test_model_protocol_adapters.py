@@ -110,3 +110,29 @@ def test_legacy_vendor_names_resolve_to_protocol_adapter(monkeypatch):
 
     assert gateway.adapter == "openai_compatible"
     assert gateway.model == "deepseek-flash"
+
+
+def test_generic_default_adapter_keeps_legacy_openai_credentials(monkeypatch):
+    _clear_model_environment(monkeypatch)
+    captured = {}
+    monkeypatch.setenv("OPENAI_API_KEY", "legacy-openai-key")
+    monkeypatch.setenv("OPENAI_MODEL", "legacy-openai-model")
+
+    def make_client(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(
+        gateway_module,
+        "AsyncOpenAI",
+        make_client,
+    )
+
+    gateway = ModelGateway(
+        settings=ModelSettings(),
+        secret_manager=SecretManager(env_file=None),
+    )
+
+    assert gateway.adapter == "openai_compatible"
+    assert gateway.model == "legacy-openai-model"
+    assert captured["api_key"] == "legacy-openai-key"
