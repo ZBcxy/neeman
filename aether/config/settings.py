@@ -71,14 +71,14 @@ class AppSettings:
 
 @dataclass
 class ModelSettings:
-    adapter: str | None = None
-    # Legacy key retained for existing settings files; it is not a vendor catalog.
+    # Legacy field stays first to preserve positional constructor compatibility.
     provider: str | None = None
     model: str = "gpt-4o"
     temperature: float = 0.7
     max_tokens: int = 4096
     timeout: float = 60.0
     base_url: str | None = None
+    adapter: str | None = None
     capabilities: dict[str, bool] = field(default_factory=dict)
     strict_capabilities: bool = False
 
