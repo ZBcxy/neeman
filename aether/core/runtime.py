@@ -85,7 +85,12 @@ class AgentRuntime:
         self.redactor = redactor or SecretRedactor(
             secrets=self.secret_manager.get_secrets()
         )
-        self.tasks: dict[str, AgentTask] = {}
+        if tool_executor is not None and redactor is None:
+            # Preserve an injected executor's redaction policy while adding
+            # secrets known to the runtime's shared SecretManager.
+            for secret in self.secret_manager.get_secrets():
+                self.redactor.add_secret(secret)
+        self.tasks: dict[str, AgentTask] = {};
         self.model = (
             model_gateway
             if model_gateway is not None
@@ -118,6 +123,8 @@ class AgentRuntime:
             raise ValueError(
                 "ToolExecutor must use the same ToolRegistry."
             )
+        if self.tool_executor.redactor is not self.redactor:
+            self.tool_executor.redactor = self.redactor
 
         configured_permissions = {
             name: ToolPermission.REQUIRE_APPROVAL
