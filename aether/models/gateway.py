@@ -102,8 +102,8 @@ class ModelGateway:
         if not base_url and legacy_base_url_name:
             base_url = os.getenv(legacy_base_url_name)
         if not base_url and (
-            adapter_aliases.get(settings.provider, settings.provider)
-            == self.provider
+            settings.provider == configured_adapter
+            or settings.provider == self.provider
         ):
             base_url = settings.base_url
 
