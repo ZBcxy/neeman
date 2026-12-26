@@ -101,7 +101,8 @@ async def test_explicit_deny_never_executes_tool():
     try:
         await run_once(runtime)
         assert side_effects == []
-        assert runtime.tool_executor.audit_log == []
+        assert len(runtime.tool_executor.audit_log) == 1
+        assert runtime.tool_executor.audit_log[0].status == "rejected"
     finally:
         await runtime.close()
 
