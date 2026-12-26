@@ -95,7 +95,7 @@ class AgentRuntime:
             self.redactor = tool_executor.redactor
             for secret in self.secret_manager.get_secrets():
                 self.redactor.add_secret(secret)
-        self.tasks: dict[str, AgentTask] = {};
+        self.tasks: dict[str, AgentTask] = {}
         self.model = (
             model_gateway
             if model_gateway is not None
