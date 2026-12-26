@@ -63,7 +63,15 @@ class ModelGateway:
 
         key_name, model_name, base_url_name = provider_env[self.provider]
         api_key = self.secret_manager.get_secret(key_name, required=True)
-        self.model = os.getenv(model_name) or settings.model
+        provider_default_models = {
+            "openai": settings.model,
+            "anthropic": "claude-sonnet-4-5",
+            "deepseek": "deepseek-chat",
+        }
+        self.model = (
+            os.getenv(model_name)
+            or provider_default_models[self.provider]
+        )
         base_url = os.getenv(base_url_name) or settings.base_url
 
         if self.provider == "deepseek" and not base_url:
@@ -94,8 +102,10 @@ class ModelGateway:
     async def stream(
         self,
         messages: list[dict],
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[str]:
+
+        max_tokens = self.max_tokens if max_tokens is None else max_tokens
 
         if self.provider in ("openai", "deepseek"):
             async for text in self._stream_openai(
@@ -141,6 +151,8 @@ class ModelGateway:
             }
         ]
         """
+
+        max_tokens = self.max_tokens if max_tokens is None else max_tokens
 
         normalized_tools = self._validate_tool_definitions(
             tools or []
