@@ -635,17 +635,27 @@ class ModelGateway:
             if item["role"] in ("user", "assistant")
         ]
 
-        async with self.client.messages.stream(
-            model=self.model,
-            max_tokens=max_tokens,
-            system="\n\n".join(system_messages),
-            messages=conversation,
-            temperature=self.temperature,
-        ) as response:
-
-            async for text in response.text_stream:
-                if text:
-                    yield text
+        try:
+            async with self.client.messages.stream(
+                model=self.model,
+                max_tokens=max_tokens,
+                system="\n\n".join(system_messages),
+                messages=conversation,
+                temperature=self.temperature,
+            ) as response:
+                async for text in response.text_stream:
+                    if text:
+                        yield text
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if status in {400, 404, 422}:
+                raise CapabilityError(
+                    "streaming",
+                    self.adapter,
+                    self.model,
+                    f"the endpoint rejected a streaming request (HTTP {status})",
+                ) from exc
+            raise
 
     async def close(self):
         if self.client is not None:
