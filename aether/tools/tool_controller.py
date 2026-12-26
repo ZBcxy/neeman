@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aether.security import (
+    ToolPermission,
     ToolPermissionPolicy,
 )
 from aether.tools.executor import ToolExecutor
@@ -85,7 +86,14 @@ class ToolController:
         )
 
         self.approval_handler = approval_handler
-        self.permission_policy = permission_policy
+        self._permission_policy_explicit = permission_policy is not None
+        self.permission_policy = permission_policy or ToolPermissionPolicy(
+            default_permission=ToolPermission.REQUIRE_APPROVAL,
+            tool_permissions={
+                name: ToolPermission.REQUIRE_APPROVAL
+                for name in self.approval_required_tools
+            },
+        )
 
     async def handle_turn(
         self,
@@ -168,10 +176,8 @@ class ToolController:
             requires_approval = decision.requires_approval
 
         else:
-            # 兼容旧版本的审批配置。
-            requires_approval = (
-                call.name in self.approval_required_tools
-            )
+            # Defensive fallback if a caller later clears the policy.
+            requires_approval = True
 
         # 第二层：用户审批。
         if requires_approval:
