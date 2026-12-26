@@ -261,6 +261,16 @@ class ToolExecutor:
             raise ValueError("Tool name cannot be empty.")
         if status not in {"rejected", "failed"}:
             raise ValueError("Control event status must be rejected or failed.")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
+        if tool_call_id is not None and (
+            not isinstance(tool_call_id, str) or not tool_call_id.strip()
+        ):
+            raise ValueError(
+                "tool_call_id must be a non-empty string or None."
+            )
 
         now = datetime.now(timezone.utc)
         safe_error = self.redactor.redact_text(error)
