@@ -86,7 +86,7 @@ async def main():
     console.print("[green]●[/green] Agent Runtime initialized")
     console.print("[green]●[/green] Model Gateway initialized")
     console.print(
-        f"[dim]Provider: {model_info['provider']} | "
+        f"[dim]Adapter: {model_info.get('adapter', model_info['provider'])} | "
         f"Model: {model_info['model']}[/dim]"
     )
     console.print("\n[bold]Aether is ready.[/bold]")
@@ -109,10 +109,20 @@ async def main():
                 break
             if user_input == "/model":
                 info = runtime.get_model_info()
+                report = runtime.model.get_capabilities()
+                capability_lines = []
+                for name, details in report["capabilities"].items():
+                    capability_lines.append(
+                        f"{name}: [bold]{details['status']}[/bold] "
+                        f"(protocol={details['protocol']}, "
+                        f"model={details['model']}, source={details['source']})"
+                    )
                 console.print(
                     Panel(
-                        f"Provider: [cyan]{info['provider']}[/cyan]\n"
-                        f"Model: [green]{info['model']}[/green]",
+                        f"Adapter: [cyan]{info.get('adapter', info['provider'])}[/cyan]\n"
+                        f"Model: [green]{info['model']}[/green]\n\n"
+                        "[bold]Capabilities[/bold]\n"
+                        + "\n".join(capability_lines),
                         title="Current Model",
                         border_style="blue",
                     )
