@@ -71,15 +71,19 @@ class AppSettings:
 
 @dataclass
 class ModelSettings:
-    provider: str = "openai"
+    # `provider` remains a legacy key; its value selects an API adapter.
+    provider: str = "openai_compatible"
     model: str = "gpt-4o"
     temperature: float = 0.7
     max_tokens: int = 4096
     timeout: float = 60.0
     base_url: str | None = None
+    capabilities: dict[str, bool] = field(default_factory=dict)
+    strict_capabilities: bool = False
 
     def __post_init__(self):
         supported_providers = {
+            "openai_compatible",
             "openai",
             "anthropic",
             "deepseek",
@@ -87,7 +91,7 @@ class ModelSettings:
 
         if self.provider not in supported_providers:
             raise ValueError(
-                f"Unsupported model provider: {self.provider}"
+                f"Unsupported model adapter: {self.provider}"
             )
 
         if not isinstance(self.model, str) or not self.model.strip():
@@ -123,6 +127,23 @@ class ModelSettings:
             or not self.base_url.strip()
         ):
             raise ValueError("base_url cannot be empty.")
+
+        allowed_capabilities = {
+            "tool_calling",
+            "streaming",
+            "structured_output",
+        }
+        if not isinstance(self.capabilities, dict):
+            raise TypeError("capabilities must be a dictionary.")
+        unknown_capabilities = set(self.capabilities) - allowed_capabilities
+        if unknown_capabilities:
+            raise ValueError(
+                f"Unknown model capabilities: {sorted(unknown_capabilities)}"
+            )
+        if any(not isinstance(value, bool) for value in self.capabilities.values()):
+            raise TypeError("Model capability overrides must be booleans.")
+        if not isinstance(self.strict_capabilities, bool):
+            raise TypeError("strict_capabilities must be a boolean.")
 
 
 @dataclass
