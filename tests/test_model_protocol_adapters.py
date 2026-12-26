@@ -56,7 +56,7 @@ def test_openai_compatible_adapter_connects_to_local_api_without_key(
         secret_manager=SecretManager(env_file=None),
     )
 
-    assert gateway.provider == "openai_compatible"
+    assert gateway.adapter == "openai_compatible"
     assert gateway.model == "qwen3:latest"
     assert captured["base_url"] == "http://127.0.0.1:11434/v1"
     assert captured["api_key"] == "aether-local-no-auth"
@@ -108,5 +108,5 @@ def test_legacy_vendor_names_resolve_to_protocol_adapter(monkeypatch):
         secret_manager=SecretManager(env_file=None),
     )
 
-    assert gateway.provider == "openai_compatible"
+    assert gateway.adapter == "openai_compatible"
     assert gateway.model == "deepseek-flash"
