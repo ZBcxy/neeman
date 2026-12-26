@@ -76,7 +76,7 @@ async def main():
         )
     except Exception as exc:
         shutdown_logging()
-        console.print(f"[red]Initialization failed: {exc}[/red]")
+        console.print(f"[red]Initialization failed: {approval_redactor.redact_text(str(exc))}[/red]")
         return
 
     model_info = runtime.get_model_info()
