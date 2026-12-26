@@ -168,7 +168,7 @@ class ModelGateway:
         ]
         """
 
-        max_tokens = self.max_tokens if max_tokens is None else max_tokens
+        max_tokens = self._resolve_max_tokens(max_tokens)
 
         normalized_tools = self._validate_tool_definitions(
             [] if tools is None else tools
