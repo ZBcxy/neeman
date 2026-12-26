@@ -168,7 +168,7 @@ class AuditStorage:
         if not isinstance(record, AuditRecord):
             raise TypeError("Expected an AuditRecord instance.")
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 INSERT INTO audit_records (
@@ -295,6 +295,8 @@ class AuditStorage:
         self,
         tool_name: str | None = None,
         status: str | None = None,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> int:
         """统计审计记录数量。"""
 
