@@ -19,6 +19,7 @@ def test_redactor_recursively_redacts_sensitive_fields_and_text():
     assert result["api_key"] == REDACTED
     assert result["nested"][0] == f"Bearer {REDACTED}"
     assert result["nested"][1]["password"] == REDACTED
+    assert redactor.redact(b"raw=literal-secret") == f"raw={REDACTED}"
 
 
 def test_secret_manager_updates_subscribed_redactor():
