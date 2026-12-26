@@ -223,6 +223,9 @@ async def test_runtime_passes_task_and_tool_call_ids_to_audit(tmp_path):
     assert len(records) == 1
     assert records[0].task_id == task.task_id
     assert records[0].tool_call_id == "call-1"
+    assert storage.list_records(task_id=task.task_id) == records
+    assert storage.list_records(tool_call_id="call-1") == records
+    assert storage.count(task_id=task.task_id) == 1
 
 
 @pytest.mark.asyncio
