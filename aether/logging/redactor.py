@@ -232,4 +232,13 @@ class SecretRedactor:
         if isinstance(data, str):
             return self.redact_text(data)
 
-        return data
+        if isinstance(data, bytes):
+            return self.redact_text(
+                data.decode("utf-8", errors="replace")
+            )
+
+        if data is None or isinstance(data, (bool, int, float)):
+            return data
+
+        # Unknown objects may stringify to text containing credentials.
+        return self.redact_text(str(data))
