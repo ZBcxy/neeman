@@ -18,7 +18,7 @@ from aether.tools.protocol import AssistantTurn, ToolCall
 class ModelGateway:
     """Aether 统一模型网关。
 
-    支持 OpenAI、DeepSeek 和 Anthropic。
+    支持 OpenAI-compatible 与 Anthropic 协议适配器，不绑定具体模型厂商。
     将不同提供商的工具调用响应转换为 AssistantTurn。
     """
 
@@ -37,64 +37,86 @@ class ModelGateway:
             env_file=PathManager().env_file
         )
 
-        # Explicit environment overrides take precedence over typed settings.
-        self.provider = (
-            os.getenv("AETHER_PROVIDER") or settings.provider
+        # Adapter selection is protocol-driven. Legacy provider names remain
+        # accepted as aliases for backwards compatibility.
+        configured_adapter = (
+            os.getenv("AETHER_ADAPTER")
+            or os.getenv("AETHER_PROVIDER")
+            or settings.provider
         ).strip().lower()
-        self.temperature = settings.temperature
-        self.max_tokens = settings.max_tokens
-        self.timeout = float(settings.timeout)
-
-        provider_env = {
-            "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"),
-            "anthropic": (
-                "ANTHROPIC_API_KEY",
-                "ANTHROPIC_MODEL",
-                "ANTHROPIC_BASE_URL",
+        legacy_provider_env = {
+            "openai": (
+                "OPENAI_API_KEY",
+                "OPENAI_MODEL",
+                "OPENAI_BASE_URL",
             ),
             "deepseek": (
                 "DEEPSEEK_API_KEY",
                 "DEEPSEEK_MODEL",
                 "DEEPSEEK_BASE_URL",
             ),
+            "anthropic": (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_MODEL",
+                "ANTHROPIC_BASE_URL",
+            ),
         }
-        if self.provider not in provider_env:
+        adapter_aliases = {
+            "openai": "openai_compatible",
+            "deepseek": "openai_compatible",
+        }
+        self.provider = adapter_aliases.get(
+            configured_adapter,
+            configured_adapter,
+        )
+        if self.provider not in {"openai_compatible", "anthropic"}:
             raise ValueError(
-                f"Unsupported model provider: {self.provider}"
+                f"Unsupported model adapter: {self.provider}. "
+                "Supported adapters: openai_compatible, anthropic."
             )
 
-        key_name, model_name, base_url_name = provider_env[self.provider]
-        api_key = self.secret_manager.get_secret(key_name, required=True)
-        provider_default_models = {
-            "openai": (
-                settings.model
-                if self.provider == settings.provider
-                else "gpt-4o"
-            ),
-            "anthropic": (
-                settings.model
-                if self.provider == settings.provider
-                else "claude-sonnet-4-5"
-            ),
-            "deepseek": (
-                settings.model
-                if self.provider == settings.provider
-                else "deepseek-chat"
-            ),
-        }
+        self.temperature = settings.temperature
+        self.max_tokens = settings.max_tokens
+        self.timeout = float(settings.timeout)
+
+        legacy_names = legacy_provider_env.get(configured_adapter, ())
+        legacy_key_name = legacy_names[0] if legacy_names else None
+        legacy_model_name = legacy_names[1] if legacy_names else None
+        legacy_base_url_name = legacy_names[2] if legacy_names else None
+
+        api_key = self.secret_manager.get_secret("AETHER_API_KEY")
+        if not api_key and legacy_key_name:
+            api_key = self.secret_manager.get_secret(legacy_key_name)
+
         self.model = (
-            os.getenv(model_name)
-            or provider_default_models[self.provider]
+            os.getenv("AETHER_MODEL")
+            or (
+                os.getenv(legacy_model_name)
+                if legacy_model_name
+                else None
+            )
+            or settings.model
         )
-        base_url = os.getenv(base_url_name)
-        if not base_url and self.provider == settings.provider:
+
+        base_url = os.getenv("AETHER_BASE_URL")
+        if not base_url and legacy_base_url_name:
+            base_url = os.getenv(legacy_base_url_name)
+        if not base_url and (
+            adapter_aliases.get(settings.provider, settings.provider)
+            == self.provider
+        ):
             base_url = settings.base_url
 
-        if self.provider == "deepseek" and not base_url:
+        # Keep the historical DeepSeek endpoint default for old configs.
+        if configured_adapter == "deepseek" and not base_url:
             base_url = "https://api.deepseek.com"
 
-        self.client = None
         if self.provider == "anthropic":
+            if not api_key:
+                raise ValueError(
+                    "Required secret is missing: AETHER_API_KEY "
+                    "or ANTHROPIC_API_KEY"
+                )
             self.client = AsyncAnthropic(
                 api_key=api_key,
                 base_url=base_url,
@@ -102,8 +124,16 @@ class ModelGateway:
                 max_retries=2,
             )
         else:
+            # Local OpenAI-compatible servers may intentionally run without
+            # authentication. The SDK requires a non-empty key, so use a
+            # non-secret sentinel only when a custom endpoint is configured.
+            if not api_key and not base_url:
+                raise ValueError(
+                    "AETHER_API_KEY or a custom AETHER_BASE_URL is required "
+                    "for the openai_compatible adapter."
+                )
             self.client = AsyncOpenAI(
-                api_key=api_key,
+                api_key=api_key or "aether-local-no-auth",
                 base_url=base_url,
                 timeout=self.timeout,
                 max_retries=2,
@@ -123,7 +153,7 @@ class ModelGateway:
 
         max_tokens = self._resolve_max_tokens(max_tokens)
 
-        if self.provider in ("openai", "deepseek"):
+        if self.provider == "openai_compatible":
             async for text in self._stream_openai(
                 messages, max_tokens
             ):
@@ -174,7 +204,7 @@ class ModelGateway:
             [] if tools is None else tools
         )
 
-        if self.provider in ("openai", "deepseek"):
+        if self.provider == "openai_compatible":
             return await self._generate_openai_turn(
                 messages,
                 normalized_tools,
