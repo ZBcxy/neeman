@@ -65,13 +65,14 @@ class ModelGateway:
             "openai": "openai_compatible",
             "deepseek": "openai_compatible",
         }
-        self.provider = adapter_aliases.get(
+        self.provider = configured_adapter
+        self.adapter = adapter_aliases.get(
             configured_adapter,
             configured_adapter,
         )
-        if self.provider not in {"openai_compatible", "anthropic"}:
+        if self.adapter not in {"openai_compatible", "anthropic"}:
             raise ValueError(
-                f"Unsupported model adapter: {self.provider}. "
+                f"Unsupported model adapter: {self.adapter}. "
                 "Supported adapters: openai_compatible, anthropic."
             )
 
@@ -103,7 +104,7 @@ class ModelGateway:
             base_url = os.getenv(legacy_base_url_name)
         if not base_url and (
             settings.provider == configured_adapter
-            or settings.provider == self.provider
+            or settings.provider == self.adapter
         ):
             base_url = settings.base_url
 
@@ -111,7 +112,7 @@ class ModelGateway:
         if configured_adapter == "deepseek" and not base_url:
             base_url = "https://api.deepseek.com"
 
-        if self.provider == "anthropic":
+        if self.adapter == "anthropic":
             if not api_key:
                 raise ValueError(
                     "Required secret is missing: AETHER_API_KEY "
@@ -142,6 +143,7 @@ class ModelGateway:
     def get_model_info(self) -> dict:
         return {
             "provider": self.provider,
+            "adapter": self.adapter,
             "model": self.model,
         }
 
@@ -153,13 +155,13 @@ class ModelGateway:
 
         max_tokens = self._resolve_max_tokens(max_tokens)
 
-        if self.provider == "openai_compatible":
+        if self.adapter == "openai_compatible":
             async for text in self._stream_openai(
                 messages, max_tokens
             ):
                 yield text
 
-        elif self.provider == "anthropic":
+        elif self.adapter == "anthropic":
             async for text in self._stream_anthropic(
                 messages, max_tokens
             ):
@@ -204,14 +206,14 @@ class ModelGateway:
             [] if tools is None else tools
         )
 
-        if self.provider == "openai_compatible":
+        if self.adapter == "openai_compatible":
             return await self._generate_openai_turn(
                 messages,
                 normalized_tools,
                 max_tokens,
             )
 
-        if self.provider == "anthropic":
+        if self.adapter == "anthropic":
             return await self._generate_anthropic_turn(
                 messages,
                 normalized_tools,
