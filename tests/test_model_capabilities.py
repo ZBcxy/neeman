@@ -185,3 +185,10 @@ def test_generic_api_key_is_in_secret_redaction_snapshot(monkeypatch):
     monkeypatch.setenv("AETHER_API_KEY", "generic-secret-value")
     manager = SecretManager(env_file=None)
     assert "generic-secret-value" in manager.get_secrets()
+
+
+def test_legacy_model_settings_positional_arguments_remain_compatible():
+    settings = ModelSettings("deepseek", "legacy-model-id", 0.2, 1024, 30.0)
+    assert settings.provider == "deepseek"
+    assert settings.model == "legacy-model-id"
+    assert settings.adapter is None
