@@ -89,7 +89,22 @@ class ToolExecutor:
         task_id: str | None = None,
         tool_call_id: str | None = None,
     ) -> ToolResult:
-        """执行工具，并自动生成审计记录。"""
+        """执行工具，并自动生成审计记录。
+
+        注意：同步 handler 通过线程运行时，timeout 只能停止等待，
+        不能强制终止已经运行的线程或回滚其副作用。需要硬隔离的
+        高权限工具必须留待进程级执行边界实现后再开放。
+        """
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ValueError("task_id must be a non-empty string or None.")
+        if tool_call_id is not None and (
+            not isinstance(tool_call_id, str) or not tool_call_id.strip()
+        ):
+            raise ValueError(
+                "tool_call_id must be a non-empty string or None."
+            )
 
         started_at = datetime.now(timezone.utc)
         monotonic_start = time.perf_counter()
