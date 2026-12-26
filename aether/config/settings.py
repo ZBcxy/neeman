@@ -80,8 +80,10 @@ class ModelSettings:
 
     def __post_init__(self):
         supported_providers = {
-            "openai",
+            "openai_compatible",
             "anthropic",
+            # Backwards-compatible aliases; these select protocols, not vendors.
+            "openai",
             "deepseek",
         }
 
