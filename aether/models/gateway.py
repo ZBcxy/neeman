@@ -13,12 +13,17 @@ from aether.config.paths import PathManager
 from aether.config.settings import ModelSettings
 from aether.config.secrets import SecretManager
 from aether.tools.protocol import AssistantTurn, ToolCall
+from aether.models.capabilities import (
+    CapabilityError,
+    build_capability_report,
+    require_capability as _require_capability,
+)
 
 
 class ModelGateway:
     """Aether 统一模型网关。
 
-    支持 OpenAI、DeepSeek 和 Anthropic。
+    支持 OpenAI-compatible 与 Anthropic 协议适配器，不绑定具体模型厂商。
     将不同提供商的工具调用响应转换为 AssistantTurn。
     """
 
@@ -37,64 +42,91 @@ class ModelGateway:
             env_file=PathManager().env_file
         )
 
-        # Explicit environment overrides take precedence over typed settings.
-        self.provider = (
-            os.getenv("AETHER_PROVIDER") or settings.provider
+        # Adapter selection is protocol-driven. Legacy provider names remain
+        # accepted as aliases for backwards compatibility.
+        configured_adapter = (
+            os.getenv("AETHER_ADAPTER")
+            or os.getenv("AETHER_PROVIDER")
+            or settings.provider
         ).strip().lower()
-        self.temperature = settings.temperature
-        self.max_tokens = settings.max_tokens
-        self.timeout = float(settings.timeout)
-
-        provider_env = {
-            "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"),
-            "anthropic": (
-                "ANTHROPIC_API_KEY",
-                "ANTHROPIC_MODEL",
-                "ANTHROPIC_BASE_URL",
+        legacy_provider_env = {
+            "openai": (
+                "OPENAI_API_KEY",
+                "OPENAI_MODEL",
+                "OPENAI_BASE_URL",
             ),
             "deepseek": (
                 "DEEPSEEK_API_KEY",
                 "DEEPSEEK_MODEL",
                 "DEEPSEEK_BASE_URL",
             ),
+            "anthropic": (
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_MODEL",
+                "ANTHROPIC_BASE_URL",
+            ),
         }
-        if self.provider not in provider_env:
+        adapter_aliases = {
+            "openai": "openai_compatible",
+            "deepseek": "openai_compatible",
+        }
+        self.provider = configured_adapter
+        self.adapter = adapter_aliases.get(
+            configured_adapter,
+            configured_adapter,
+        )
+        if self.adapter not in {"openai_compatible", "anthropic"}:
             raise ValueError(
-                f"Unsupported model provider: {self.provider}"
+                f"Unsupported model adapter: {self.adapter}. "
+                "Supported adapters: openai_compatible, anthropic."
             )
 
-        key_name, model_name, base_url_name = provider_env[self.provider]
-        api_key = self.secret_manager.get_secret(key_name, required=True)
-        provider_default_models = {
-            "openai": (
-                settings.model
-                if self.provider == settings.provider
-                else "gpt-4o"
+        self.temperature = settings.temperature
+        self.max_tokens = settings.max_tokens
+        self.timeout = float(settings.timeout)
+
+        legacy_names = legacy_provider_env.get(
+            configured_adapter,
+            (
+                legacy_provider_env["openai"]
+                if configured_adapter == "openai_compatible"
+                else ()
             ),
-            "anthropic": (
-                settings.model
-                if self.provider == settings.provider
-                else "claude-sonnet-4-5"
-            ),
-            "deepseek": (
-                settings.model
-                if self.provider == settings.provider
-                else "deepseek-chat"
-            ),
-        }
-        self.model = (
-            os.getenv(model_name)
-            or provider_default_models[self.provider]
         )
-        base_url = os.getenv(base_url_name)
-        if not base_url and self.provider == settings.provider:
+        legacy_key_name = legacy_names[0] if legacy_names else None
+        legacy_model_name = legacy_names[1] if legacy_names else None
+        legacy_base_url_name = legacy_names[2] if legacy_names else None
+
+        api_key = self.secret_manager.get_secret("AETHER_API_KEY")
+        if not api_key and legacy_key_name:
+            api_key = self.secret_manager.get_secret(legacy_key_name)
+
+        self.model = (
+            os.getenv("AETHER_MODEL")
+            or (
+                os.getenv(legacy_model_name)
+                if legacy_model_name
+                else None
+            )
+            or settings.model
+        )
+
+        base_url = os.getenv("AETHER_BASE_URL")
+        if not base_url and legacy_base_url_name:
+            base_url = os.getenv(legacy_base_url_name)
+        if not base_url and settings.provider == configured_adapter:
             base_url = settings.base_url
 
-        if self.provider == "deepseek" and not base_url:
+        # Keep the historical DeepSeek endpoint default for old configs.
+        if configured_adapter == "deepseek" and not base_url:
             base_url = "https://api.deepseek.com"
 
-        self.client = None
-        if self.provider == "anthropic":
+        if self.adapter == "anthropic":
+            if not api_key:
+                raise ValueError(
+                    "Required secret is missing: AETHER_API_KEY "
+                    "or ANTHROPIC_API_KEY"
+                )
             self.client = AsyncAnthropic(
                 api_key=api_key,
                 base_url=base_url,
@@ -102,18 +134,52 @@ class ModelGateway:
                 max_retries=2,
             )
         else:
+            # Local OpenAI-compatible servers may intentionally run without
+            # authentication. The SDK requires a non-empty key, so use a
+            # non-secret sentinel only when a custom endpoint is configured.
+            if not api_key and not base_url:
+                raise ValueError(
+                    "AETHER_API_KEY or a custom AETHER_BASE_URL is required "
+                    "for the openai_compatible adapter."
+                )
             self.client = AsyncOpenAI(
-                api_key=api_key,
+                api_key=api_key or "aether-local-no-auth",
                 base_url=base_url,
                 timeout=self.timeout,
                 max_retries=2,
             )
 
+        strict_env = os.getenv("AETHER_STRICT_CAPABILITIES")
+        if strict_env is None:
+            strict_capabilities = settings.strict_capabilities
+        elif strict_env.strip().lower() in {"1", "true", "yes", "on"}:
+            strict_capabilities = True
+        elif strict_env.strip().lower() in {"0", "false", "no", "off"}:
+            strict_capabilities = False
+        else:
+            raise ValueError(
+                "AETHER_STRICT_CAPABILITIES must be a boolean value."
+            )
+        self.capability_report = build_capability_report(
+            adapter=self.adapter,
+            model=self.model,
+            overrides=settings.capabilities,
+            strict=strict_capabilities,
+        )
+
     def get_model_info(self) -> dict:
         return {
             "provider": self.provider,
+            "adapter": self.adapter,
             "model": self.model,
         }
+
+    def get_capabilities(self) -> dict:
+        """Return protocol support and model declarations without overstating certainty."""
+        return self.capability_report.as_dict()
+
+    def require_capability(self, capability: str) -> None:
+        _require_capability(self.capability_report, capability)
 
     async def stream(
         self,
@@ -122,14 +188,15 @@ class ModelGateway:
     ) -> AsyncIterator[str]:
 
         max_tokens = self._resolve_max_tokens(max_tokens)
+        self.require_capability("streaming")
 
-        if self.provider in ("openai", "deepseek"):
+        if self.adapter == "openai_compatible":
             async for text in self._stream_openai(
                 messages, max_tokens
             ):
                 yield text
 
-        elif self.provider == "anthropic":
+        elif self.adapter == "anthropic":
             async for text in self._stream_anthropic(
                 messages, max_tokens
             ):
@@ -149,6 +216,82 @@ class ModelGateway:
             parts.append(text)
 
         return "".join(parts)
+
+    async def generate_structured(
+        self,
+        messages: list[dict],
+        schema: dict[str, Any],
+        name: str = "response",
+        max_tokens: int | None = None,
+    ) -> dict[str, Any]:
+        """Generate and validate native JSON Schema output when supported."""
+        self.require_capability("structured_output")
+        if self.adapter != "openai_compatible":
+            raise CapabilityError(
+                "structured_output",
+                self.adapter,
+                self.model,
+                "structured output is not implemented by this adapter",
+            )
+        if not isinstance(schema, dict):
+            raise TypeError("Structured output schema must be a dictionary.")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Structured output name cannot be empty.")
+        try:
+            Draft202012Validator.check_schema(schema)
+        except SchemaError as exc:
+            raise ValueError(
+                f"Invalid structured output JSON Schema: {exc.message}"
+            ) from exc
+
+        request = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self._resolve_max_tokens(max_tokens),
+            "temperature": self.temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": name,
+                    "strict": True,
+                    "schema": schema,
+                },
+            },
+        }
+        try:
+            response = await self.client.chat.completions.create(**request)
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if status in {400, 404, 422}:
+                raise CapabilityError(
+                    "structured_output",
+                    self.adapter,
+                    self.model,
+                    f"the endpoint rejected JSON Schema output (HTTP {status})",
+                ) from exc
+            raise
+
+        if not response.choices:
+            raise RuntimeError("Model returned no response choices.")
+        content = response.choices[0].message.content
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Model returned an empty structured response.")
+        try:
+            value = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Model returned invalid JSON structured output.") from exc
+        errors = list(Draft202012Validator(schema).iter_errors(value))
+        if errors:
+            first = errors[0]
+            location = ".".join(str(part) for part in first.absolute_path)
+            suffix = f" at {location}" if location else ""
+            raise ValueError(
+                f"Model structured output failed schema validation{suffix}: "
+                f"{first.message}"
+            )
+        if not isinstance(value, dict):
+            raise ValueError("Structured output must be a JSON object.")
+        return value
 
     async def generate_turn(
         self,
@@ -173,15 +316,17 @@ class ModelGateway:
         normalized_tools = self._validate_tool_definitions(
             [] if tools is None else tools
         )
+        if normalized_tools:
+            self.require_capability("tool_calling")
 
-        if self.provider in ("openai", "deepseek"):
+        if self.adapter == "openai_compatible":
             return await self._generate_openai_turn(
                 messages,
                 normalized_tools,
                 max_tokens,
             )
 
-        if self.provider == "anthropic":
+        if self.adapter == "anthropic":
             return await self._generate_anthropic_turn(
                 messages,
                 normalized_tools,
@@ -218,9 +363,18 @@ class ModelGateway:
             ]
             request["tool_choice"] = "auto"
 
-        response = await self.client.chat.completions.create(
-            **request
-        )
+        try:
+            response = await self.client.chat.completions.create(**request)
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if tools and status in {400, 404, 422}:
+                raise CapabilityError(
+                    "tool_calling",
+                    self.adapter,
+                    self.model,
+                    f"the endpoint rejected a tool-calling request (HTTP {status})",
+                ) from exc
+            raise
 
         if not response.choices:
             raise RuntimeError(
@@ -423,13 +577,24 @@ class ModelGateway:
         max_tokens: int,
     ) -> AsyncIterator[str]:
 
-        response = await self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            max_tokens=max_tokens,
-            temperature=self.temperature,
-            stream=True,
-        )
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                max_tokens=max_tokens,
+                temperature=self.temperature,
+                stream=True,
+            )
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if status in {400, 404, 422}:
+                raise CapabilityError(
+                    "streaming",
+                    self.adapter,
+                    self.model,
+                    f"the endpoint rejected a streaming request (HTTP {status})",
+                ) from exc
+            raise
 
         async for chunk in response:
             if not chunk.choices:
