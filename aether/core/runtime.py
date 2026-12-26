@@ -6,6 +6,7 @@ from aether.config.settings import Settings
 from aether.core.task import AgentTask, TaskStatus
 from aether.models.gateway import ModelGateway
 from aether.security import ToolPermission, ToolPermissionPolicy
+from aether.tools.audit import AuditStorage
 from aether.tools.builtin import register_builtin_tools
 from aether.tools.executor import ToolExecutor
 from aether.tools.protocol import AssistantTurn, ToolCallResult
@@ -36,6 +37,8 @@ class AgentRuntime:
         approval_handler: Any | None = None,
         settings: Settings | None = None,
         permission_policy: ToolPermissionPolicy | None = None,
+        register_builtins: bool = True,
+        audit_storage: AuditStorage | None = None,
     ):
         if settings is None:
             settings = Settings()
@@ -71,19 +74,27 @@ class AgentRuntime:
         self.settings = settings
         self.tasks: dict[str, AgentTask] = {}
         self.model = (
-            model_gateway if model_gateway is not None else ModelGateway()
+            model_gateway
+            if model_gateway is not None
+            else ModelGateway(settings=settings.model)
         )
         self.tool_registry = (
             tool_registry if tool_registry is not None else ToolRegistry()
         )
 
-        if self.tool_registry.count() == 0:
+        if not isinstance(register_builtins, bool):
+            raise TypeError("register_builtins must be a boolean.")
+
+        if self.tool_registry.count() == 0 and register_builtins:
             register_builtin_tools(self.tool_registry)
 
         self.tool_executor = (
             tool_executor
             if tool_executor is not None
-            else ToolExecutor(self.tool_registry)
+            else ToolExecutor(
+                self.tool_registry,
+                audit_storage=audit_storage,
+            )
         )
 
         if self.tool_executor.registry is not self.tool_registry:
@@ -226,7 +237,10 @@ class AgentRuntime:
             else:
                 self._append_openai_assistant_message(messages, turn)
 
-            results = await self.tool_controller.handle_turn(turn)
+            results = await self.tool_controller.handle_turn(
+                turn,
+                task_id=task.task_id,
+            )
             if provider == "anthropic":
                 self._append_anthropic_tool_results(messages, results)
             else:
