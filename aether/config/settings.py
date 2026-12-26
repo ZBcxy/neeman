@@ -71,7 +71,7 @@ class AppSettings:
 
 @dataclass
 class ModelSettings:
-    provider: str = "openai"
+    provider: str = "openai_compatible"
     model: str = "gpt-4o"
     temperature: float = 0.7
     max_tokens: int = 4096
