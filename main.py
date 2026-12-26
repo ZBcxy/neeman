@@ -55,7 +55,7 @@ async def main():
 
     try:
         settings = SettingsLoader().load()
-        secret_manager = SecretManager()
+        secret_manager = SecretManager(env_file=PathManager().env_file)
         redactor = SecretRedactor(
             secrets=secret_manager.get_secrets()
         )
