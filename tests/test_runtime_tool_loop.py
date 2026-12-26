@@ -5,6 +5,7 @@ import pytest
 
 from aether.core.runtime import AgentRuntime
 from aether.core.task import TaskStatus
+from aether.config.settings import RuntimeSettings, Settings
 from aether.tools.base import ToolDefinition, ToolResult
 from aether.tools.protocol import (
     AssistantTurn,
@@ -360,3 +361,38 @@ async def test_runtime_model_close():
     await runtime.close()
 
     assert model.closed is True
+
+
+@pytest.mark.asyncio
+async def test_runtime_buffers_output_when_streaming_is_disabled():
+    model = FakeModelGateway(
+        "openai",
+        [
+            AssistantTurn(
+                content="Working. ",
+                tool_calls=[
+                    ToolCall(
+                        call_id="buffered-call",
+                        name="add",
+                        arguments={"a": 2, "b": 3},
+                    )
+                ],
+                finish_reason="tool_calls",
+            ),
+            AssistantTurn(content="Done."),
+        ],
+    )
+    runtime = AgentRuntime(
+        model_gateway=model,
+        tool_registry=create_registry(),
+        settings=Settings(runtime=RuntimeSettings(stream=False)),
+        approval_handler=lambda _call: True,
+    )
+    task = await runtime.create_task("Add 2 and 3.")
+
+    chunks = [
+        chunk
+        async for chunk in runtime.run_task_stream(task.task_id)
+    ]
+
+    assert chunks == ["Working. Done."]
