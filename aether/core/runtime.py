@@ -227,6 +227,8 @@ class AgentRuntime:
         ]
         tools = self._build_model_tools()
         tool_rounds = 0
+        buffered_content: list[str] = []
+        stream_output = self.settings.runtime.stream
 
         while True:
             turn = await self.model.generate_turn(
@@ -238,8 +240,13 @@ class AgentRuntime:
                     "Model generate_turn must return AssistantTurn."
                 )
             if turn.content:
-                yield turn.content
+                if stream_output:
+                    yield turn.content
+                else:
+                    buffered_content.append(turn.content)
             if not turn.has_tool_calls:
+                if buffered_content:
+                    yield "".join(buffered_content)
                 break
             if tool_rounds >= self.max_tool_rounds:
                 raise RuntimeError(
