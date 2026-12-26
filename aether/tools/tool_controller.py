@@ -124,6 +124,13 @@ class ToolController:
         tool = self.registry.get(call.name)
 
         if tool is None:
+            self.executor.record_control_event(
+                call.name,
+                "failed",
+                f"Tool not found: {call.name}",
+                task_id=task_id,
+                tool_call_id=call.call_id,
+            )
             return ToolCallResult(
                 call_id=call.call_id,
                 name=call.name,
@@ -136,6 +143,13 @@ class ToolController:
             decision = self.permission_policy.check(call.name)
 
             if not decision.allowed:
+                self.executor.record_control_event(
+                    call.name,
+                    "rejected",
+                    decision.reason,
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
                 return ToolCallResult(
                     call_id=call.call_id,
                     name=call.name,
@@ -156,6 +170,13 @@ class ToolController:
             approved = await self._request_approval(call)
 
             if not approved:
+                self.executor.record_control_event(
+                    call.name,
+                    "rejected",
+                    "Tool execution was not approved.",
+                    task_id=task_id,
+                    tool_call_id=call.call_id,
+                )
                 return ToolCallResult(
                     call_id=call.call_id,
                     name=call.name,
