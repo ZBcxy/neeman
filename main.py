@@ -144,9 +144,12 @@ async def main():
                 safe_error = runtime.redactor.redact_text(str(exc))
                 console.print(f"\n[red]Task failed: {safe_error}[/red]\n")
     finally:
-        await runtime.close()
-        shutdown_logging()
-        console.print("[dim]Aether stopped.[/dim]")
+        try:
+            await runtime.close()
+        finally:
+            audit_storage.close()
+            shutdown_logging()
+            console.print("[dim]Aether stopped.[/dim]")
 
 
 if __name__ == "__main__":
