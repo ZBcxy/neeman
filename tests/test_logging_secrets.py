@@ -4,6 +4,7 @@ from aether.config.secrets import SecretManager
 from aether.logging.filters import SecretRedactionFilter
 from aether.logging.redactor import REDACTED, SecretRedactor
 from aether.logging.secret_sync import SecretRedactionSync
+from aether.logging.setup import setup_logging, shutdown_logging
 
 
 def test_redactor_recursively_redacts_sensitive_fields_and_text():
@@ -81,3 +82,30 @@ def test_logging_filter_fails_closed_when_redaction_raises():
     assert log_filter.filter(record) is True
     assert record.msg == "[LOG REDACTION FAILED]"
     assert record.api_key == "[LOG REDACTION FAILED]"
+
+
+def test_logging_setup_protects_file_handler_and_secret_rotation(tmp_path):
+    manager = SecretManager(env_file=None)
+    manager.set_secret("CUSTOM_LOG_TOKEN", "log-file-secret")
+    redactor = SecretRedactor(secrets=manager.get_secrets())
+    logger_name = "aether.test.phase1.file"
+
+    logger = setup_logging(
+        logger_name=logger_name,
+        log_dir=tmp_path,
+        filename="secure.log",
+        console=False,
+        file=True,
+        secret_manager=manager,
+        redactor=redactor,
+    )
+    try:
+        logger.error("request failed: Bearer log-file-secret")
+        for handler in logger.handlers:
+            handler.flush()
+    finally:
+        shutdown_logging(logger_name)
+
+    content = (tmp_path / "secure.log").read_text(encoding="utf-8")
+    assert "log-file-secret" not in content
+    assert REDACTED in content
