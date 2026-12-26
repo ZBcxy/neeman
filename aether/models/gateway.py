@@ -47,8 +47,9 @@ class ModelGateway:
         configured_adapter = (
             os.getenv("AETHER_ADAPTER")
             or os.getenv("AETHER_PROVIDER")
-            or settings.provider
             or settings.adapter
+            or settings.provider
+            or "openai_compatible"
         ).strip().lower()
         legacy_provider_env = {
             "openai": (
