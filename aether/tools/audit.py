@@ -3,6 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 from typing import Any
 
 
@@ -39,6 +40,18 @@ class AuditStorage:
 
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
+        self._memory_uri = None
+        self._anchor_connection = None
+
+        if str(db_path) == ":memory:":
+            self._memory_uri = (
+                f"file:aether_audit_{uuid4().hex}?mode=memory&cache=shared"
+            )
+            self._anchor_connection = sqlite3.connect(
+                self._memory_uri,
+                uri=True,
+                timeout=10.0,
+            )
 
         if str(db_path) != ":memory:":
             self.db_path.parent.mkdir(
@@ -49,12 +62,25 @@ class AuditStorage:
         self._initialize_database()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            str(self.db_path),
-            timeout=10.0,
-        )
+        if self._memory_uri is not None:
+            connection = sqlite3.connect(
+                self._memory_uri,
+                uri=True,
+                timeout=10.0,
+            )
+        else:
+            connection = sqlite3.connect(
+                str(self.db_path),
+                timeout=10.0,
+            )
         connection.row_factory = sqlite3.Row
         return connection
+
+    def close(self) -> None:
+        """释放共享内存数据库的锚定连接。"""
+        if self._anchor_connection is not None:
+            self._anchor_connection.close()
+            self._anchor_connection = None
 
     def _initialize_database(self) -> None:
         with self._connect() as connection:
