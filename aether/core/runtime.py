@@ -3,8 +3,10 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from aether.config.settings import Settings
+from aether.config.secrets import SecretManager
 from aether.core.task import AgentTask, TaskStatus
 from aether.models.gateway import ModelGateway
+from aether.logging.redactor import SecretRedactor
 from aether.security import ToolPermission, ToolPermissionPolicy
 from aether.tools.audit import AuditStorage
 from aether.tools.builtin import register_builtin_tools
@@ -39,6 +41,8 @@ class AgentRuntime:
         permission_policy: ToolPermissionPolicy | None = None,
         register_builtins: bool = True,
         audit_storage: AuditStorage | None = None,
+        secret_manager: SecretManager | None = None,
+        redactor: SecretRedactor | None = None,
     ):
         if settings is None:
             settings = Settings()
@@ -72,11 +76,20 @@ class AgentRuntime:
             )
 
         self.settings = settings
+        self.secret_manager = secret_manager or SecretManager()
+        if redactor is not None and not isinstance(redactor, SecretRedactor):
+            raise TypeError("redactor must be a SecretRedactor instance.")
+        self.redactor = redactor or SecretRedactor(
+            secrets=self.secret_manager.get_secrets()
+        )
         self.tasks: dict[str, AgentTask] = {}
         self.model = (
             model_gateway
             if model_gateway is not None
-            else ModelGateway(settings=settings.model)
+            else ModelGateway(
+                settings=settings.model,
+                secret_manager=self.secret_manager,
+            )
         )
         self.tool_registry = (
             tool_registry if tool_registry is not None else ToolRegistry()
@@ -94,6 +107,7 @@ class AgentRuntime:
             else ToolExecutor(
                 self.tool_registry,
                 audit_storage=audit_storage,
+                redactor=self.redactor,
             )
         )
 
