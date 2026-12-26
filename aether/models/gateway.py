@@ -240,6 +240,8 @@ class ModelGateway:
             )
         if not isinstance(schema, dict):
             raise TypeError("Structured output schema must be a dictionary.")
+        if schema.get("type") != "object":
+            raise ValueError("Structured output schema root must be an object.")
         if not isinstance(name, str) or not name.strip():
             raise ValueError("Structured output name cannot be empty.")
         try:
