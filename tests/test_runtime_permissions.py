@@ -85,7 +85,8 @@ async def test_default_policy_requires_approval_and_fails_closed():
     try:
         await run_once(runtime)
         assert side_effects == []
-        assert runtime.tool_executor.audit_log == []
+        assert len(runtime.tool_executor.audit_log) == 1
+        assert runtime.tool_executor.audit_log[0].status == "rejected"
         tool_result_message = runtime.model.messages[1][-1]
         assert '"status": "rejected"' in tool_result_message["content"]
     finally:
