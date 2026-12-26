@@ -125,7 +125,7 @@ class ModelGateway:
     async def generate(
         self,
         messages: list[dict],
-        max_tokens: int = 4096,
+        max_tokens: int | None = None,
     ) -> str:
         parts = []
 
@@ -277,7 +277,7 @@ class ModelGateway:
             "max_tokens": max_tokens,
             "system": "\n\n".join(system_messages),
             "messages": conversation,
-            "temperature": 0.7,
+            "temperature": self.temperature,
         }
 
         if tools:
@@ -432,7 +432,7 @@ class ModelGateway:
             max_tokens=max_tokens,
             system="\n\n".join(system_messages),
             messages=conversation,
-            temperature=0.7,
+            temperature=self.temperature,
         ) as response:
 
             async for text in response.text_stream:
