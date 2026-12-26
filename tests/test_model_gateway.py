@@ -165,3 +165,14 @@ async def test_gateway_rejects_invalid_request_token_limit(monkeypatch):
 
     with pytest.raises(ValueError, match="positive integer"):
         await gateway.generate_turn(messages=[], max_tokens=0)
+
+
+def test_gateway_rejects_invalid_json_schemas():
+    with pytest.raises(ValueError, match="Invalid JSON Schema"):
+        ModelGateway._validate_tool_definitions(
+            [{
+                "name": "bad",
+                "description": "invalid schema",
+                "parameters": {"type": "not-a-json-schema-type"},
+            }]
+        )
