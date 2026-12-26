@@ -57,22 +57,21 @@ Aether 的设计建立在以下核心理念之上。
 
 ### 3.1 Model Agnostic
 
-模型无关。
+模型无关、供应商无关、协议驱动。
 
-Aether 不绑定任何单一模型供应商或模型架构。
+Aether 识别 API 协议和接口能力，不识别或绑定模型厂商，也不维护固定的模型型号白名单。
 
-通过统一的 Model Gateway，为不同模型提供一致的调用接口。
+通过 Model Gateway 的协议 Adapter 接入模型服务。只要服务实现受支持的 API 协议，用户提供正确的 Endpoint、认证配置和 Model ID，Aether 就可以尝试连接，不需要因为新增模型或厂商而修改 Runtime 或核心代码。
 
-未来支持：
+长期接入原则：
 
-- OpenAI
-- Anthropic
-- DeepSeek
-- 本地部署模型
-- 兼容 OpenAI API 的模型服务
-- 其他符合统一适配规范的模型
+- OpenAI-compatible：云端 API、本地服务和自托管推理端点共用通用适配器。
+- Anthropic Messages API：通过原生协议适配器接入。
+- 其他不同协议：增加独立 Adapter，不改变 Runtime 的统一模型调用接口。
+- Model ID 由用户配置或服务端提供，不在 Aether 中硬编码厂商型号清单。
+- Tool Calling、Streaming、Structured Output 等能力独立识别和验证；协议兼容不代表每个模型都支持全部能力。
 
-模型可以替换，智能体的核心运行机制不应该因此重写。
+模型可以替换，端点可以迁移，智能体的核心运行机制不应该因此重写。
 
 ### 3.2 Tool Agnostic
 
