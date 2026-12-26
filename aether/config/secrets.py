@@ -105,6 +105,7 @@ class SecretManager:
 
         with self._lock:
             keys = set(PROVIDER_ENV_KEYS.values())
+            keys.add("AETHER_API_KEY")
             keys.update(self._managed_secret_keys)
 
             secrets = set()
