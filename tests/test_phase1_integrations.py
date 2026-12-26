@@ -63,6 +63,7 @@ def test_model_gateway_uses_typed_settings_and_injected_secrets(monkeypatch):
         captured.update(kwargs)
         return SimpleNamespace(close=lambda: None)
 
+    monkeypatch.delenv("AETHER_ADAPTER", raising=False)
     monkeypatch.delenv("AETHER_PROVIDER", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
@@ -92,6 +93,7 @@ def test_model_gateway_uses_typed_settings_and_injected_secrets(monkeypatch):
 
 
 def test_model_gateway_environment_provider_override(monkeypatch):
+    monkeypatch.delenv("AETHER_ADAPTER", raising=False)
     monkeypatch.setenv("AETHER_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek-key")
     monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-flash")
