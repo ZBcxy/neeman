@@ -97,7 +97,7 @@ AETHER_BASE_URL=https://your-endpoint.example/v1
 协议能够表达某项能力，不代表某个具体模型一定实现该能力。Gateway 将协议能力与模型声明分开报告：
 
 - `tool_calling`、`streaming`、`structured_output` 分别报告协议支持情况和模型声明情况。
-- 未配置的模型能力显示为 `unknown`，不会被伪装成已经验证。
+- 未配置的模型能力初始显示为 `unknown`；成功完成对应功能请求后会标记为 `runtime_validation`，不会通过模型名称猜测能力。
 - 可在 `config/settings.json` 的 `model.capabilities` 中显式声明模型能力，例如：
 
 ```json
@@ -514,7 +514,7 @@ Phase 1 的模块清单表示基础组件已经存在；完成 Phase 1 还要求
 - 工具审计记录关联 task ID、tool-call ID 和 execution ID。
 - 测试文件由 Git 跟踪，CI 在 Windows/Linux 与 Python 3.11/3.12 上运行。
 
-**明确的后续阶段边界：** 当前同步工具的 timeout 只能停止等待，不能终止已运行的线程或撤销其副作用。需要强制终止和副作用隔离的高权限工具必须等待 Phase 2 的进程级执行边界，不得将线程 timeout 当作安全沙箱。
+**明确的后续阶段边界：** 当前同步工具的 timeout 只能停止等待，不能终止已运行的线程或撤销其副作用。需要强制终止和副作用隔离的高权限工具必须等待后续专门的进程级执行隔离工作，不得将线程 timeout 当作安全沙箱。
 
 ### Phase 2 — Model Connectivity & Protocol Gateway
 
