@@ -200,7 +200,7 @@ class AuditStorage:
     def get(self, execution_id: str) -> AuditRecord | None:
         """根据执行 ID 获取记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 """
                 SELECT * FROM audit_records
@@ -280,7 +280,7 @@ class AuditStorage:
             LIMIT ? OFFSET ?
         """
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 query,
                 parameters,
@@ -330,7 +330,7 @@ class AuditStorage:
             {where_clause}
         """
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             return connection.execute(
                 query,
                 parameters,
@@ -339,7 +339,7 @@ class AuditStorage:
     def get_statistics(self) -> dict[str, Any]:
         """获取工具执行统计信息。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             total = connection.execute(
                 "SELECT COUNT(*) FROM audit_records"
             ).fetchone()[0]
@@ -381,7 +381,7 @@ class AuditStorage:
     def delete(self, execution_id: str) -> bool:
         """删除指定审计记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 """
                 DELETE FROM audit_records
@@ -395,7 +395,7 @@ class AuditStorage:
     def clear(self) -> None:
         """清空所有审计记录。"""
 
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 "DELETE FROM audit_records"
             )
