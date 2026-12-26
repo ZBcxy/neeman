@@ -15,6 +15,23 @@ from aether.security.windows_acl import (
 TEST_USER_SID = "S-1-5-21-111-222-333-1001"
 
 
+@pytest.fixture(autouse=True)
+def mock_windows_executables(monkeypatch):
+    """模拟 Windows 可执行文件路径，避免测试依赖宿主操作系统。"""
+    def mock_which(name):
+        if name == "powershell.exe":
+            return r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        if name == "icacls.exe":
+            return r"C:\Windows\System32\icacls.exe"
+        return None
+
+    monkeypatch.setattr(
+        "aether.security.windows_acl.shutil.which",
+        mock_which,
+    )
+
+
+
 def make_manager(monkeypatch, logs_directory: Path) -> WindowsACLManager:
     """创建测试用 ACL 管理器，不执行真实系统权限修改。"""
     monkeypatch.setattr(
