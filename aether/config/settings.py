@@ -71,7 +71,7 @@ class AppSettings:
 
 @dataclass
 class ModelSettings:
-    adapter: str = "openai_compatible"
+    adapter: str | None = None
     # Legacy key retained for existing settings files; it is not a vendor catalog.
     provider: str | None = None
     model: str = "gpt-4o"
@@ -86,7 +86,7 @@ class ModelSettings:
         supported_adapters = {"openai_compatible", "anthropic"}
         legacy_provider_aliases = {"openai", "deepseek", "anthropic"}
 
-        if self.adapter not in supported_adapters:
+        if self.adapter is not None and self.adapter not in supported_adapters:
             raise ValueError(f"Unsupported model adapter: {self.adapter}")
         if self.provider is not None and self.provider not in legacy_provider_aliases:
             raise ValueError(f"Unsupported legacy model provider: {self.provider}")
