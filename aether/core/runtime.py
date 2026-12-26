@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from aether.config.settings import Settings
+from aether.config.paths import PathManager
 from aether.config.secrets import SecretManager
 from aether.core.task import AgentTask, TaskStatus
 from aether.models.gateway import ModelGateway
@@ -76,7 +77,9 @@ class AgentRuntime:
             )
 
         self.settings = settings
-        self.secret_manager = secret_manager or SecretManager()
+        self.secret_manager = secret_manager or SecretManager(
+            env_file=PathManager().env_file
+        )
         if redactor is not None and not isinstance(redactor, SecretRedactor):
             raise TypeError("redactor must be a SecretRedactor instance.")
         self.redactor = redactor or SecretRedactor(
