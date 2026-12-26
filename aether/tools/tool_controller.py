@@ -91,6 +91,7 @@ class ToolController:
         self,
         turn: AssistantTurn,
         timeout: float | None = None,
+        task_id: str | None = None,
     ) -> list[ToolCallResult]:
         """处理模型一轮响应中的所有工具调用。"""
 
@@ -103,6 +104,7 @@ class ToolController:
             result = await self.handle_call(
                 call,
                 timeout=timeout,
+                task_id=task_id,
             )
             results.append(result)
 
@@ -112,6 +114,7 @@ class ToolController:
         self,
         call: ToolCall,
         timeout: float | None = None,
+        task_id: str | None = None,
     ) -> ToolCallResult:
         """处理单次工具调用。"""
 
@@ -165,6 +168,8 @@ class ToolController:
             name=call.name,
             arguments=call.arguments,
             timeout=timeout,
+            task_id=task_id,
+            tool_call_id=call.call_id,
         )
 
         if execution_result.success:
