@@ -219,6 +219,8 @@ class AuditStorage:
         end_time: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> list[AuditRecord]:
         """按条件查询审计记录，最新记录优先。"""
 
@@ -246,6 +248,14 @@ class AuditStorage:
         if status is not None:
             conditions.append("status = ?")
             parameters.append(status)
+
+        if task_id is not None:
+            conditions.append("task_id = ?")
+            parameters.append(task_id)
+
+        if tool_call_id is not None:
+            conditions.append("tool_call_id = ?")
+            parameters.append(tool_call_id)
 
         if start_time is not None:
             conditions.append("started_at >= ?")
@@ -298,6 +308,14 @@ class AuditStorage:
         if status is not None:
             conditions.append("status = ?")
             parameters.append(status)
+
+        if task_id is not None:
+            conditions.append("task_id = ?")
+            parameters.append(task_id)
+
+        if tool_call_id is not None:
+            conditions.append("tool_call_id = ?")
+            parameters.append(tool_call_id)
 
         where_clause = (
             "WHERE " + " AND ".join(conditions)
