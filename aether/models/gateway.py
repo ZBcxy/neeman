@@ -80,7 +80,14 @@ class ModelGateway:
         self.max_tokens = settings.max_tokens
         self.timeout = float(settings.timeout)
 
-        legacy_names = legacy_provider_env.get(configured_adapter, ())
+        legacy_names = legacy_provider_env.get(
+            configured_adapter,
+            (
+                legacy_provider_env["openai"]
+                if configured_adapter == "openai_compatible"
+                else ()
+            ),
+        )
         legacy_key_name = legacy_names[0] if legacy_names else None
         legacy_model_name = legacy_names[1] if legacy_names else None
         legacy_base_url_name = legacy_names[2] if legacy_names else None
