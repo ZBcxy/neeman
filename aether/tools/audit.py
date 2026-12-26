@@ -74,11 +74,35 @@ class AuditStorage:
                 """
             )
 
+            # Migrate databases created before task/call correlation
+            # columns were introduced.
+            existing_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(audit_records)"
+                ).fetchall()
+            }
+            if "task_id" not in existing_columns:
+                connection.execute(
+                    "ALTER TABLE audit_records ADD COLUMN task_id TEXT"
+                )
+            if "tool_call_id" not in existing_columns:
+                connection.execute(
+                    "ALTER TABLE audit_records ADD COLUMN tool_call_id TEXT"
+                )
+
             connection.execute(
                 """
                 CREATE INDEX IF NOT EXISTS
                 idx_audit_tool_name
                 ON audit_records(tool_name)
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS
+                idx_audit_task_id
+                ON audit_records(task_id)
                 """
             )
 
