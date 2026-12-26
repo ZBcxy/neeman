@@ -16,6 +16,7 @@ from aether.tools.protocol import ToolCall
 
 
 console = Console()
+approval_redactor = SecretRedactor()
 
 
 def show_banner():
@@ -38,7 +39,7 @@ def approve_tool_call(call: ToolCall) -> bool:
         Panel(
             f"[bold]Tool:[/bold] [cyan]{call.name}[/cyan]\n"
             f"[bold]Arguments:[/bold]\n"
-            f"{json.dumps(call.arguments, ensure_ascii=False, indent=2, default=str)}",
+            f"{json.dumps(approval_redactor.redact(call.arguments), ensure_ascii=False, indent=2, default=str)}",
             title="Tool execution approval required",
             border_style="yellow",
         )
@@ -56,9 +57,8 @@ async def main():
     try:
         settings = SettingsLoader().load()
         secret_manager = SecretManager(env_file=PathManager().env_file)
-        redactor = SecretRedactor(
-            secrets=secret_manager.get_secrets()
-        )
+        approval_redactor.set_secrets(secret_manager.get_secrets())
+        redactor = approval_redactor
         setup_logging(
             console=False,
             secret_manager=secret_manager,
@@ -141,7 +141,8 @@ async def main():
                     )
                 console.print("\n")
             except Exception as exc:
-                console.print(f"\n[red]Task failed: {exc}[/red]\n")
+                safe_error = runtime.redactor.redact_text(str(exc))
+                console.print(f"\n[red]Task failed: {safe_error}[/red]\n")
     finally:
         await runtime.close()
         shutdown_logging()
