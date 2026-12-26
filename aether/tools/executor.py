@@ -15,6 +15,7 @@ from jsonschema.exceptions import SchemaError
 from aether.tools.audit import AuditRecord, AuditStorage
 from aether.tools.base import ToolResult
 from aether.tools.registry import ToolRegistry
+from aether.logging.redactor import SecretRedactor
 
 
 @dataclass
@@ -28,6 +29,8 @@ class ExecutionRecord:
     duration_seconds: float
     status: str
     error: str | None = None
+    task_id: str | None = None
+    tool_call_id: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -38,6 +41,8 @@ class ExecutionRecord:
             "duration_seconds": self.duration_seconds,
             "status": self.status,
             "error": self.error,
+            "task_id": self.task_id,
+            "tool_call_id": self.tool_call_id,
         }
 
 
@@ -49,6 +54,7 @@ class ToolExecutor:
         registry: ToolRegistry,
         default_timeout: float = 30.0,
         audit_storage: AuditStorage | None = None,
+        redactor: SecretRedactor | None = None,
     ):
         if (
             isinstance(default_timeout, bool)
@@ -68,6 +74,9 @@ class ToolExecutor:
 
         # SQLite 审计存储。
         self.audit_storage = audit_storage
+        if redactor is not None and not isinstance(redactor, SecretRedactor):
+            raise TypeError("redactor must be a SecretRedactor instance.")
+        self.redactor = redactor or SecretRedactor()
 
         # 最近一次 SQLite 写入错误。
         self.last_audit_storage_error: str | None = None
@@ -77,6 +86,8 @@ class ToolExecutor:
         name: str,
         arguments: dict[str, Any] | None = None,
         timeout: float | None = None,
+        task_id: str | None = None,
+        tool_call_id: str | None = None,
     ) -> ToolResult:
         """执行工具，并自动生成审计记录。"""
 
@@ -137,15 +148,21 @@ class ToolExecutor:
 
             if result.success:
                 status = "succeeded"
-            else:
-                status = "failed"
-                error_message = result.error
-
-            return result
+                return ToolResult(
+                    success=True,
+                    output=self.redactor.redact(result.output),
+                )
+            status = "failed"
+            error_message = self.redactor.redact_text(
+                result.error or "Tool execution failed."
+            )
+            return ToolResult(success=False, error=error_message)
 
         except asyncio.TimeoutError:
             status = "timed_out"
-            error_message = f"Tool execution timed out: {name}"
+            error_message = self.redactor.redact_text(
+                f"Tool execution timed out: {name}"
+            )
 
             return ToolResult(
                 success=False,
@@ -159,7 +176,9 @@ class ToolExecutor:
 
         except Exception as exc:
             status = "failed"
-            error_message = f"{type(exc).__name__}: {exc}"
+            error_message = self.redactor.redact_text(
+                f"{type(exc).__name__}: {exc}"
+            )
 
             return ToolResult(
                 success=False,
@@ -178,6 +197,8 @@ class ToolExecutor:
                 duration_seconds=duration,
                 status=status,
                 error=error_message,
+                task_id=task_id,
+                tool_call_id=tool_call_id,
             )
 
             # 第一层：写入内存审计日志。
@@ -197,11 +218,13 @@ class ToolExecutor:
                             duration_seconds=record.duration_seconds,
                             status=record.status,
                             error=record.error,
+                            task_id=record.task_id,
+                            tool_call_id=record.tool_call_id,
                         )
                     )
 
                 except Exception as exc:
-                    self.last_audit_storage_error = (
+                    self.last_audit_storage_error = self.redactor.redact_text(
                         f"{type(exc).__name__}: {exc}"
                     )
 
