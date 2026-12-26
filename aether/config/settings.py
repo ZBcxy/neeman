@@ -89,7 +89,7 @@ class ModelSettings:
 
         if self.provider not in supported_providers:
             raise ValueError(
-                f"Unsupported model provider: {self.provider}"
+                f"Unsupported model adapter: {self.provider}"
             )
 
         if not isinstance(self.model, str) or not self.model.strip():
