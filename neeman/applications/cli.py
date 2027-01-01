@@ -21,6 +21,18 @@ from .errors import ApplicationError
 from .service import ApplicationService
 
 
+def _configure_console_encoding() -> None:
+    """Use UTF-8 for CLI output so localized help works on Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                # Some embedded or redirected streams cannot be reconfigured.
+                pass
+
+
 class _OfflineModelGateway:
     """Inert model placeholder for management commands that do not run tasks."""
 
@@ -647,6 +659,7 @@ def main(
     err: TextIO | None = None,
 ) -> int:
     """CLI entry point. Accepts an injected shared ApplicationService for tests."""
+    _configure_console_encoding()
     output = out or sys.stdout
     error_output = err or sys.stderr
     parser = _build_parser()
