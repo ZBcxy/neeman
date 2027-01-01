@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Any, Callable
 
+from neeman.logging.redactor import SecretRedactor
 from neeman.planning.models import (
     DirectResponse,
     ExecutionPlan,
@@ -12,6 +14,34 @@ from neeman.planning.models import (
     PlanStep,
     PlanStepStatus,
 )
+
+logger = logging.getLogger(__name__)
+
+_DIAGNOSTIC_REDACTOR = SecretRedactor()
+_PLAINTEXT_KEY_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
+_SECRET_ASSIGNMENT_PATTERN = re.compile(
+    r"""(?ix)
+    (
+        ["']?secret["']?
+        \s*[:=]\s*
+        ["']?
+    )
+    ([^\s"',;}\]]+)
+    """
+)
+
+
+def _redacted_response_excerpt(response: str, limit: int = 500) -> str:
+    """Return a redacted, bounded excerpt for JSON parse diagnostics."""
+
+    replacement = _DIAGNOSTIC_REDACTOR.replacement
+    redacted = _SECRET_ASSIGNMENT_PATTERN.sub(
+        lambda match: match.group(1) + replacement,
+        response,
+    )
+    redacted = _DIAGNOSTIC_REDACTOR.redact_text(redacted)
+    redacted = _PLAINTEXT_KEY_PATTERN.sub(replacement, redacted)
+    return redacted[:limit]
 
 
 class PlanningError(RuntimeError):
@@ -349,6 +379,14 @@ class PlanningEngine:
         try:
             return json.loads(text)
         except json.JSONDecodeError as exc:
+            logger.warning(
+                "Planning response JSON decode failed: "
+                "response_length=%d, line=%d, column=%d, excerpt=%r",
+                len(response),
+                exc.lineno,
+                exc.colno,
+                _redacted_response_excerpt(response),
+            )
             raise PlanningError("Model returned invalid JSON for planning.") from exc
 
     def _plan_from_payload(self, goal: str, payload: Any) -> ExecutionPlan:
