@@ -230,6 +230,8 @@ def _create_service(args: argparse.Namespace) -> ApplicationService:
     }
     if not _command_needs_model(args):
         kwargs["model_gateway"] = _OfflineModelGateway()
+    if getattr(args, "command", None) in {"serve", "web", "desktop"}:
+        kwargs["configure_logging"] = True
     return ApplicationService.create(**kwargs)
 
 
@@ -355,7 +357,8 @@ def _run_interactive_chat(
         try:
             _run_chat_goal(service, goal.strip(), out)
         except Exception as exc:
-            print(f"错误：{exc}", file=sys.stderr)
+            message = service.redactor.redact_text(str(exc))
+            print(f"错误：{message}", file=sys.stderr)
 
 
 def _handle_serve(args: argparse.Namespace, out: TextIO) -> int:
@@ -662,8 +665,13 @@ def main(
     _configure_console_encoding()
     output = out or sys.stdout
     error_output = err or sys.stderr
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if not arguments:
+        from . import rich_cli
+
+        return rich_cli.run_home_entry(service=service)
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     if service is not None:
         args._service = service
     own_service = False

@@ -24,11 +24,11 @@ Repository = "https://github.com/ZBcxy/neeman"
 Issues = "https://github.com/ZBcxy/neeman/issues"
 
 [project.scripts]
-neeman = "neeman.applications.cli:main"
+neeman = "main:cli"
 
 [tool.hatch.version]
 path = "neeman/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["neeman"]
+only-include = ["neeman", "main.py"]
 

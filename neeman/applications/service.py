@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from typing import Any
 
 from neeman.config.loader import SettingsLoader
@@ -12,6 +13,7 @@ from neeman.config.settings import Settings
 from neeman.core.runtime import AgentRuntime
 from neeman.core.task_storage import TaskStorage
 from neeman.logging.redactor import SecretRedactor
+from neeman.logging.setup import setup_logging, shutdown_logging
 from neeman.tools.audit import AuditStorage
 
 from .agent_management import AgentManagementService
@@ -78,9 +80,11 @@ class ApplicationService:
         )
         self.redactor = redactor or runtime.redactor
         self.secret_manager = secret_manager or runtime.secret_manager
+        provided_broker = approval_broker is not None
         self.approval_broker = approval_broker or ToolApprovalBroker(
             redactor=self.redactor
         )
+        provided_tasks = tasks is not None
         if tasks is None:
             tasks = TaskMonitoringService(
                 runtime,
@@ -107,6 +111,10 @@ class ApplicationService:
             )
         self.configuration = configuration
         self._ownership = dict(_ownership or {})
+        if not provided_broker:
+            self._ownership.setdefault("approval_broker", True)
+        if not provided_tasks:
+            self._ownership.setdefault("tasks", True)
         self._closed = False
 
         controller = getattr(runtime, "tool_controller", None)
@@ -136,6 +144,9 @@ class ApplicationService:
         register_builtins: bool = True,
         approval_broker: ToolApprovalBroker | None = None,
         agent_registry: Any | None = None,
+        approval_handler: Any | None = None,
+        approval_context_handler: Any | None = None,
+        configure_logging: bool = False,
     ) -> "ApplicationService":
         """Compose a service from configuration, or wrap an injected runtime."""
         path_manager = path_manager or PathManager()
@@ -166,56 +177,184 @@ class ApplicationService:
             "runtime": False,
             "task_storage": False,
             "audit_storage": False,
+            "approval_broker": False,
+            "logging": False,
         }
-        if runtime is None:
-            database_path = path_manager.database_path(
-                settings.storage.database
-            )
-            if audit_storage is None:
-                audit_storage = AuditStorage(database_path)
-                ownership["audit_storage"] = True
-            elif not isinstance(audit_storage, AuditStorage):
-                raise TypeError(
-                    "audit_storage must be an AuditStorage instance or None."
+        logging_attempted = False
+        try:
+            if runtime is None:
+                database_path = path_manager.database_path(
+                    settings.storage.database
                 )
-            if task_storage is None:
-                task_storage = TaskStorage(
-                    database_path,
+                if audit_storage is None:
+                    audit_storage = AuditStorage(database_path)
+                    ownership["audit_storage"] = True
+                elif not isinstance(audit_storage, AuditStorage):
+                    raise TypeError(
+                        "audit_storage must be an AuditStorage instance or None."
+                    )
+                if task_storage is None:
+                    task_storage = TaskStorage(
+                        database_path,
+                        redactor=redactor,
+                    )
+                    ownership["task_storage"] = True
+                elif not isinstance(task_storage, TaskStorage):
+                    raise TypeError(
+                        "task_storage must be a TaskStorage instance or None."
+                    )
+                if approval_broker is None:
+                    approval_broker = ToolApprovalBroker(redactor=redactor)
+                    ownership["approval_broker"] = True
+                elif not isinstance(approval_broker, ToolApprovalBroker):
+                    raise TypeError(
+                        "approval_broker must be a ToolApprovalBroker "
+                        "instance or None."
+                    )
+                handler = (
+                    approval_context_handler
+                    if approval_context_handler is not None
+                    else approval_broker.request
+                )
+                runtime = AgentRuntime(
+                    model_gateway=model_gateway,
+                    tool_registry=tool_registry,
+                    settings=settings,
+                    register_builtins=register_builtins,
+                    audit_storage=audit_storage,
+                    task_storage=task_storage,
+                    secret_manager=secret_manager,
+                    redactor=redactor,
+                    approval_handler=approval_handler,
+                    approval_context_handler=handler,
+                )
+                ownership["runtime"] = True
+            elif not isinstance(runtime, AgentRuntime):
+                raise TypeError("runtime must be an AgentRuntime instance or None.")
+            else:
+                if approval_broker is None:
+                    approval_broker = ToolApprovalBroker(redactor=redactor)
+                    ownership["approval_broker"] = True
+                elif not isinstance(approval_broker, ToolApprovalBroker):
+                    raise TypeError(
+                        "approval_broker must be a ToolApprovalBroker "
+                        "instance or None."
+                    )
+
+            if configure_logging:
+                logging_attempted = True
+                setup_logging(
+                    console=False,
+                    log_dir=path_manager.resolve("logs"),
+                    secret_manager=secret_manager,
                     redactor=redactor,
                 )
-                ownership["task_storage"] = True
-            elif not isinstance(task_storage, TaskStorage):
-                raise TypeError(
-                    "task_storage must be a TaskStorage instance or None."
-                )
-            if approval_broker is None:
-                approval_broker = ToolApprovalBroker(redactor=redactor)
-            runtime = AgentRuntime(
-                model_gateway=model_gateway,
-                tool_registry=tool_registry,
-                settings=settings,
-                register_builtins=register_builtins,
-                audit_storage=audit_storage,
-                task_storage=task_storage,
-                secret_manager=secret_manager,
-                redactor=redactor,
-                approval_context_handler=approval_broker.request,
-            )
-            ownership["runtime"] = True
-        elif not isinstance(runtime, AgentRuntime):
-            raise TypeError("runtime must be an AgentRuntime instance or None.")
+                ownership["logging"] = True
 
-        return cls(
-            runtime,
-            approval_broker=approval_broker,
-            agent_registry=agent_registry,
-            audit_storage=audit_storage,
-            redactor=redactor,
-            secret_manager=secret_manager,
-            settings_loader=settings_loader,
-            path_manager=path_manager,
-            _ownership=ownership,
+            return cls(
+                runtime,
+                approval_broker=approval_broker,
+                agent_registry=agent_registry,
+                audit_storage=audit_storage,
+                redactor=redactor,
+                secret_manager=secret_manager,
+                settings_loader=settings_loader,
+                path_manager=path_manager,
+                _ownership=ownership,
+            )
+        except BaseException as exc:
+            cls._rollback_create(
+                runtime=runtime if ownership["runtime"] else None,
+                approval_broker=(
+                    approval_broker if ownership["approval_broker"] else None
+                ),
+                task_storage=(
+                    task_storage if ownership["task_storage"] else None
+                ),
+                audit_storage=(
+                    audit_storage if ownership["audit_storage"] else None
+                ),
+                logging_attempted=logging_attempted,
+                original=exc,
+            )
+            raise
+
+    @staticmethod
+    def _run_awaitable_sync(awaitable: Any) -> None:
+        """Run an async cleanup from synchronous initialization code."""
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(awaitable)
+            return
+
+        outcome: dict[str, BaseException] = {}
+
+        def runner() -> None:
+            try:
+                asyncio.run(awaitable)
+            except BaseException as exc:  # pragma: no cover - defensive
+                outcome["error"] = exc
+
+        thread = threading.Thread(
+            target=runner,
+            name="neeman-service-cleanup",
         )
+        thread.start()
+        thread.join()
+        if "error" in outcome:
+            raise outcome["error"]
+
+    @classmethod
+    def _rollback_create(
+        cls,
+        *,
+        runtime: AgentRuntime | None,
+        approval_broker: ToolApprovalBroker | None,
+        task_storage: TaskStorage | None,
+        audit_storage: AuditStorage | None,
+        logging_attempted: bool,
+        original: BaseException,
+    ) -> None:
+        """Close resources created by a failed ``create`` in reverse order."""
+
+        errors: list[str] = []
+
+        def record(label: str, exc: BaseException) -> None:
+            errors.append(f"{label}: {exc}")
+
+        if logging_attempted:
+            try:
+                shutdown_logging()
+            except Exception as exc:
+                record("logging shutdown", exc)
+        if runtime is not None:
+            try:
+                cls._run_awaitable_sync(runtime.close())
+            except Exception as exc:
+                record("runtime close", exc)
+        if approval_broker is not None:
+            try:
+                approval_broker.close()
+            except Exception as exc:
+                record("approval broker close", exc)
+        if task_storage is not None:
+            try:
+                task_storage.close()
+            except Exception as exc:
+                record("task storage close", exc)
+        if audit_storage is not None:
+            try:
+                audit_storage.close()
+            except Exception as exc:
+                record("audit storage close", exc)
+
+        if errors:
+            note = "rollback cleanup errors: " + "; ".join(errors)
+            add_note = getattr(original, "add_note", None)
+            if callable(add_note):
+                add_note(note)
 
     @property
     def settings(self) -> Settings:
@@ -430,20 +569,62 @@ class ApplicationService:
         if self._closed:
             return
         self._closed = True
-        if self.approval_broker is not None:
-            self.approval_broker.close()
-        self.tasks.close()
-        try:
-            await self.runtime.close()
-        finally:
-            if self._ownership.get("task_storage"):
-                storage = self.runtime.task_storage
-                if storage is not None:
+        errors: list[str] = []
+        first_error: Exception | None = None
+
+        def record(label: str, exc: Exception) -> None:
+            nonlocal first_error
+            if first_error is None:
+                first_error = exc
+            errors.append(f"{label}: {exc}")
+
+        if (
+            self._ownership.get("approval_broker")
+            and self.approval_broker is not None
+        ):
+            try:
+                self.approval_broker.close()
+            except Exception as exc:
+                record("approval broker close", exc)
+
+        if self._ownership.get("tasks"):
+            try:
+                self.tasks.close()
+            except Exception as exc:
+                record("task monitoring close", exc)
+
+        if self._ownership.get("runtime"):
+            try:
+                await self.runtime.close()
+            except Exception as exc:
+                record("runtime close", exc)
+
+        if self._ownership.get("task_storage"):
+            storage = self.runtime.task_storage
+            if storage is not None:
+                try:
                     storage.close()
-            if self._ownership.get("audit_storage"):
-                storage = self.audit_storage
-                if storage is not None:
+                except Exception as exc:
+                    record("task storage close", exc)
+
+        if self._ownership.get("audit_storage"):
+            storage = self.audit_storage
+            if storage is not None:
+                try:
                     storage.close()
+                except Exception as exc:
+                    record("audit storage close", exc)
+
+        if self._ownership.get("logging"):
+            try:
+                shutdown_logging()
+            except Exception as exc:
+                record("logging shutdown", exc)
+
+        if errors:
+            raise RuntimeError(
+                "Application close encountered errors: " + "; ".join(errors)
+            ) from first_error
 
     def close_sync(self) -> None:
         asyncio.run(self.close())
