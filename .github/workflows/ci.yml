@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Python ${{ matrix.python-version }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          enable-cache: true
+
+      - name: Install Python
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Verify lock and sync project
+        run: |
+          uv lock --check
+          uv sync --locked
+
+      - name: Compile Python sources
+        run: uv run --locked python -m compileall -q neeman main.py
+
+      - name: Build wheel and source distribution
+        run: uv build
+
+      - name: Install as an isolated uv tool
+        run: uv tool install --force --from . neeman
+
+      - name: Smoke-test installed CLI
+        run: |
+          neeman --version
+          neeman --help
+
+      - name: Smoke-test first-run data directory
+        if: runner.os == 'Linux' && matrix.python-version == '3.14'
+        env:
+          NEEMAN_HOME: ${{ runner.temp }}/neeman-home
+        run: |
+          neeman config show
+          python -c "from pathlib import Path; import os; p=Path(os.environ['NEEMAN_HOME']); assert (p / 'data' / 'neeman.db').is_file(), p"

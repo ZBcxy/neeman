@@ -1,0 +1,22 @@
+when:
+  - event: [push, pull_request, manual]
+
+labels:
+  backend: docker
+
+steps:
+  - name: build-and-verify
+    image: docker.m.daocloud.io/library/python:3.14-slim
+    environment:
+      UV_PYTHON_DOWNLOADS: never
+    commands:
+      - python -m pip install --quiet uv
+      - uv lock --check
+      - uv sync --frozen --no-install-project
+      - .venv/bin/python -m compileall -q neeman main.py
+      - uv build
+      - uv venv /tmp/neeman-wheel
+      - uv pip install --python /tmp/neeman-wheel/bin/python dist/neeman-*.whl
+      - /tmp/neeman-wheel/bin/neeman --help
+      - NEEMAN_HOME=/tmp/neeman-home /tmp/neeman-wheel/bin/neeman config show
+      - test -f /tmp/neeman-home/data/neeman.db

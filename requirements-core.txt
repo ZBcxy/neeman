@@ -1,0 +1,8 @@
+# NE'EMAN core runtime dependencies
+openai==2.24.0
+anthropic==2.25.0
+jsonschema==4.26.0
+python-dotenv==1.2.2
+prompt_toolkit==3.0.52
+rich==14.3.3
+cryptography==50.0.2

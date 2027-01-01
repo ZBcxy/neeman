@@ -1,0 +1,69 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Test cache
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local logs and runtime data
+logs/
+*.log
+*.log.*
+
+# Backup and temporary files
+*.bak
+*.bak[0-9]
+*.backup
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python test and tooling caches
+.mypy_cache/
+.ruff_cache/
+
+
+
+data/
+
+# Formal test configuration must be version controlled
+!pytest.ini
+
+# Preserve historical Windows ACL snapshots and backups
+!archive/
+!archive/windows-acl-history/
+!archive/windows-acl-history/backups/
+!archive/windows-acl-history/backups/aether/
+!archive/windows-acl-history/backups/aether/*.bak*
+!archive/windows-acl-history/backups/neeman/
+!archive/windows-acl-history/backups/neeman/*.bak*
+
+# Local tooling and generated distributions
+.python-version
+.uv/
+.coverage
+htmlcov/
+
+# OS metadata
+.DS_Store
+Thumbs.db
